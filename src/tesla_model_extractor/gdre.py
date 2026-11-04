@@ -6,6 +6,7 @@ import hashlib
 import logging
 import os
 import platform
+import plistlib
 import shutil
 import stat
 import subprocess
@@ -31,7 +32,7 @@ RELEASES: dict[str, dict[str, str]] = {
 URL = "https://github.com/GDRETools/gdsdecomp/releases/download/v{version}/GDRE_tools-v{version}-{os}.zip"
 BINARY_NAMES = {
     "linux": "gdre_tools.x86_64",
-    "macos": "gdre_tools.app/Contents/MacOS/gdre_tools",
+    "macos": "Godot RE Tools.app/Contents/MacOS/Godot RE Tools",
     "windows": "gdre_tools.exe",
 }
 
@@ -59,6 +60,39 @@ def host_os() -> str:
     if s.startswith("win"):
         return "windows"
     raise GdreError(f"unsupported platform {s}")
+
+
+def app_executable(app: Path) -> Path | None:
+    """The program inside a macOS `.app` bundle, which is a folder that Finder and file dialogs show as one file."""
+    macos = app / "Contents" / "MacOS"
+    try:
+        name = plistlib.loads((app / "Contents" / "Info.plist").read_bytes()).get("CFBundleExecutable")
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        name = None
+    if name and (macos / name).is_file():
+        return macos / name
+    files = sorted(f for f in macos.glob("*") if f.is_file()) if macos.is_dir() else []
+    return files[0] if len(files) == 1 else None
+
+
+def resolve_binary(path: Path, os_name: str) -> Path | None:
+    """Accept the program itself, a macOS `.app` bundle, or the folder the release zip was unpacked into."""
+    if path.is_file():
+        return path
+    if not path.is_dir():
+        return None
+    if path.suffix == ".app":
+        return app_executable(path)
+    if (inside := path / BINARY_NAMES[os_name]).is_file():
+        return inside
+    apps = sorted(path.glob("*.app"))
+    return app_executable(apps[0]) if len(apps) == 1 else None
+
+
+def make_executable(binary: Path) -> None:
+    # zipfile does not restore the executable bit, so an archive unpacked by an earlier run may still lack it
+    if host_os() != "windows" and not os.access(binary, os.X_OK):
+        binary.chmod(binary.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
 def cache_dir() -> Path:
@@ -105,14 +139,17 @@ class Gdre:
         os_name = host_os()
         candidates.append(cache_dir() / f"v{GDRE_VERSION}" / BINARY_NAMES[os_name])
         for c in candidates:
-            if c.is_dir():
-                c = c / BINARY_NAMES[os_name]
-            if c.is_file():
-                return cls(c)
+            if (binary := resolve_binary(c, os_name)) is not None:
+                make_executable(binary)
+                return cls(binary)
+        if explicit:
+            log.warning("GDRE Tools not found at %s", explicit)
         if not allow_download:
+            where = f" at {explicit}" if explicit else ""
             raise GdreError(
-                "GDRE Tools not found. Install it from https://github.com/GDRETools/gdsdecomp/releases and pass "
-                "--gdre PATH (or set $GDRE_TOOLS), or allow the download."
+                f"GDRE Tools not found{where}. Install it from https://github.com/GDRETools/gdsdecomp/releases and "
+                "pass --gdre PATH (the program, or on macOS the Godot RE Tools app) or set $GDRE_TOOLS, or allow the "
+                "download."
             )
         return cls(download(os_name, progress=progress))
 
@@ -214,6 +251,7 @@ def download(
     dest = dest or (cache_dir() / f"v{version}")
     binary = dest / BINARY_NAMES[os_name]
     if binary.exists():
+        make_executable(binary)
         return binary
     dest.mkdir(parents=True, exist_ok=True)
     url = URL.format(version=version, os=os_name)
@@ -237,8 +275,7 @@ def download(
     zip_path.unlink()
     if not binary.exists():
         raise GdreError(f"downloaded archive did not contain {BINARY_NAMES[os_name]}")
-    if os_name != "windows":
-        binary.chmod(binary.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    make_executable(binary)
     return binary
 
 
