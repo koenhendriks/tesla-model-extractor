@@ -1,7 +1,7 @@
 """Normalise Godot `SpatialMaterial` / `ShaderMaterial` properties into the `MaterialDesc` shape the card understands.
 
 The output shape is stable (the card's `card/src/scene/materials.ts` `MaterialDesc` type depends on it):
-  kind: "pbr" | "car_paint" | "tinted_glass" | "chrome_badge" | "beam_glow" | "shader" | "binary_unsupported"
+  kind: "pbr" | "car_paint" | "tinted_glass" | "chrome_badge" | "beam_glow" | "power_flow" | "airflow" | "defrost_front" | "defrost_rear" | "shader" | "binary_unsupported"
   pbr fields: albedo[3], alpha, albedo_texture, metallic(_texture/_channel), specular, roughness(_texture/_channel),
               ao_texture/_channel/_on_uv2/_light_affect, normal_texture/_scale, emission/_energy/_texture/_on_uv2/_operator,
               uv1_scale/uv1_offset/uv2_scale/uv2_offset (only when set),
@@ -23,6 +23,9 @@ SHADER_KINDS = (
     ("glass_skybox", "tinted_glass"),
     ("headlights_beam_glow", "beam_glow"),
     ("Powerflow", "power_flow"),
+    ("airflow", "airflow"),
+    ("defrost_front", "defrost_front"),
+    ("defrost_rear", "defrost_rear"),
 )
 
 

@@ -143,8 +143,9 @@ $ tesla-model-extract list Tesla_4.60.5.apkm
 * the app's hotspot markers as empty nodes;
 * one look baked in (standard fascia, LHD, EU plate, 5 seats); pick others with `--variant`, keep everything with
   `--keep-all`;
-* `unreal.json`: what glTF cannot carry (light groups, parts hidden until a state turns them on, closures, markers,
-  paint table, environment presets), plus `paints.json` and the studio panorama.
+* `unreal.json`: what glTF cannot carry (light groups, parts hidden until a state turns them on, climate overlays
+  and shader animation parameters, closures, markers, paint table, environment presets), plus `paints.json`,
+  `climate_noise.png`, and the studio panorama.
 
 ```bash
 tesla-model-extract unreal Tesla_4.60.5.apkm --all -o unreal/
@@ -160,10 +161,10 @@ validator and loads in Blender, three.js and `<model-viewer>` as well.
 ## Asset packs for the Tesla View Home Assistant card
 
 `extract` (the default command) builds one zip per vehicle (8–25 MiB; Home Assistant accepts uploads up to 100 MiB)
-containing the vehicle's GLB, textures, per-surface material overrides, closure animations as JSON, the wheels of
-its family, brake calipers, charge cables, the paint table, the studio panorama and a `manifest.json` describing all
-of it. The card interprets these at runtime, which is why this output stays renderer-agnostic. The format is
-documented in [docs/asset-pack-format.md](docs/asset-pack-format.md).
+containing the vehicle's GLB, textures, per-surface material overrides, closure animations as JSON, climate airflow/defrost
+overlays and baked noise texture, the wheels of its family, brake calipers, charge cables, the paint table, the studio
+panorama and a `manifest.json` describing all of it. The card interprets these at runtime, which is why this output stays
+renderer-agnostic. The format is documented in [docs/asset-pack-format.md](docs/asset-pack-format.md).
 
 ```bash
 tesla-model-extract Tesla_4.60.5.apkm --models bayberry -o packs/

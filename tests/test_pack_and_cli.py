@@ -122,3 +122,37 @@ def test_cli_extract_split(recovered: Path, rules_dir: Path, tmp_path: Path):
         [str(recovered), "--rules", str(rules_dir), "--models", "kiwi", "--split", "-o", str(out), "--no-download"]
     )
     assert rc == 0 and (out / "tesla-view-pack-kiwi.zip").exists()
+
+
+def test_pack_climate_manifest_noise_and_validation(climate_recovered: Path, rules_dir: Path, tmp_path: Path):
+    cat = build_catalog(ResourceRoot(climate_recovered), rules_dir)
+    res = PackBuilder(cat).build([cat.vehicle("kiwi")])
+    m = res.manifest
+    assert m["climate"]["airflow"]["noise_texture"] == "mobile/materials/noiseTexture.png"
+    model = m["models"]["kiwi"]
+    assert model["climate"] == {
+        "airflow": ["Airflow_left", "Airflow_right"],
+        "defrost_front": ["Defrost_Front"],
+        "defrost_rear": ["Defrost_Rear"],
+        "roof_fade_materials": ["PaintFade", "Glass_Fade", "GlassTopFade"],
+    }
+    for name in ("Airflow_left", "Airflow_right", "Defrost_Front", "Defrost_Rear"):
+        assert name in model["hide"]
+    assert "mobile/materials/noiseTexture.png" in res.files
+
+    zip_a = tmp_path / "a.zip"
+    zip_b = tmp_path / "b.zip"
+    assert write_zip(res, zip_a).sha256 == write_zip(res, zip_b).sha256
+    rep = validate_pack(zip_a)
+    assert rep.ok, rep.errors
+    assert rep.warnings == []
+
+    # Missing noise_texture referenced by manifest["climate"] must fail validation
+    broken = tmp_path / "broken.zip"
+    with zipfile.ZipFile(zip_a) as src_z, zipfile.ZipFile(broken, "w") as dst_z:
+        for info in src_z.infolist():
+            if info.filename != "mobile/materials/noiseTexture.png":
+                dst_z.writestr(info.filename, src_z.read(info.filename))
+    bad_rep = validate_pack(broken)
+    assert not bad_rep.ok
+    assert any("noiseTexture.png" in e for e in bad_rep.errors)

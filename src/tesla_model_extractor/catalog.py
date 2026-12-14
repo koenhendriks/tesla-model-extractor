@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .godot.resolve import ResourceRoot
 from .rules import Rules, all_codename_rules, load_rules, rules_for_scene
+from .scrape.climate import ClimateConfig, scrape_climate
 from .scrape.environment import Environment, scrape_environment
 from .scrape.options import VehicleOptions, api_wheel_name, scrape_vehicle_options
 from .scrape.product import ProductTable, SceneRoute, scrape_product_table
@@ -72,6 +73,7 @@ class Catalog:
     vehicles: list[VehicleEntry]
     wheels: list[WheelEntry]
     warnings: list[str] = field(default_factory=list)
+    climate: ClimateConfig = field(default_factory=ClimateConfig)
 
     def vehicle(self, key: str) -> VehicleEntry | None:
         k = key.lower()
@@ -116,7 +118,8 @@ def build_catalog(root: ResourceRoot, extra_rules: Path | None = None) -> Catalo
     opt_text = _read(root, "mobile/scripts/VehicleOptions.gd")
     options = scrape_vehicle_options(opt_text) if opt_text else VehicleOptions(warnings=["VehicleOptions.gd not found"])
     environment = scrape_environment(root)
-    warnings += product.warnings + options.warnings + environment.warnings
+    climate = scrape_climate(root)
+    warnings += product.warnings + options.warnings + environment.warnings + climate.warnings
 
     # vehicles: every scene the product table routes to, plus rules files whose scene exists but is not routed
     scenes = product.scenes()
@@ -159,7 +162,7 @@ def build_catalog(root: ResourceRoot, extra_rules: Path | None = None) -> Catalo
                 present=root.exists(sc),
             )
         )
-    return Catalog(root, product, options, environment, vehicles, wheels, warnings)
+    return Catalog(root, product, options, environment, vehicles, wheels, warnings, climate=climate)
 
 
 def resolve_wheel_family(cat: Catalog, v: VehicleEntry) -> str | None:

@@ -25,6 +25,7 @@ class FormState:
     models: list[str] = field(default_factory=list)
     # GLB export (`unreal`)
     paint: str = ""  # "" = the app's fallback paint
+    interior: str = ""  # "" = the vehicle's default interior
     performance: bool = False
     rhd: bool = False
     seats_7: bool = False
@@ -62,6 +63,7 @@ class FormState:
             wheel=None if self.wheel == "none" else self.wheel,
             brakes=None if self.brakes == "none" else self.brakes,
             paint=self.paint or None,
+            interior=self.interior or None,
             yaw_deg=self.yaw,
             flip_normal_green=not self.keep_normal_y,
             paint_brightness=self.paint_brightness,
@@ -80,6 +82,8 @@ class FormState:
         if self.output_kind == GLB:
             if self.paint:
                 args += ["--paint", self.paint]
+            if self.interior:
+                args += ["--interior", self.interior]
             variants = sorted(self.variants())
             if variants != ["plate_eu"]:
                 args += ["--variant", ",".join(variants)]

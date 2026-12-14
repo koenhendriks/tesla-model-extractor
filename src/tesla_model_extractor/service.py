@@ -57,6 +57,7 @@ class VehicleRow:
     default_wheel: str | None = None
     wheels: list[str] = field(default_factory=list)
     brake_sets: list[str] = field(default_factory=list)
+    interiors: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -96,11 +97,35 @@ class Session:
         return next((v for v in present if v.model_keys == ["modely"]), present[0] if present else None)
 
 
+def _interior_label(stem: str) -> str | None:
+    low = stem.lower()
+    if (
+        not low.startswith("interior_")
+        or low.startswith("interior_fade")
+        or low.startswith("interior_seats_")
+        or low == "interior_material"
+    ):
+        return None
+    return low[len("interior_") :] or None
+
+
 def _catalog_rows(cat: Catalog) -> list[VehicleRow]:
     rows = []
     for v in cat.vehicles:
         fam = resolve_wheel_family(cat, v) if v.present else None
         sets = ((v.rules.get("brakes") or {}).get("sets") or {}).values()
+        interiors: list[str] = []
+        if v.present and v.scene:
+            scene_path = cat.root.resolve(v.scene)
+            vdir = scene_path.parent if scene_path else None
+            if vdir and vdir.is_dir():
+                interiors = sorted(
+                    {
+                        lbl
+                        for p in vdir.glob("Interior_*.*")
+                        if p.suffix in (".material", ".tres") and (lbl := _interior_label(p.stem))
+                    }
+                )
         rows.append(
             VehicleRow(
                 id=v.id,
@@ -114,6 +139,7 @@ def _catalog_rows(cat: Catalog) -> list[VehicleRow]:
                 default_wheel=resolve_default_wheel(cat, v, fam) if v.present else None,
                 wheels=[w.api_name for w in cat.wheels_in_family(fam)] if fam else [],
                 brake_sets=sorted({str(s) for s in sets}),
+                interiors=interiors,
             )
         )
     return rows
@@ -125,6 +151,13 @@ def _pack_rows(pack: BuildResult) -> list[VehicleRow]:
     for mid, m in (pack.manifest.get("models") or {}).items():
         fam = m.get("wheel_family")
         api = m.get("api_match") or {}
+        if isinstance(m.get("interiors"), dict):
+            interiors = sorted(m["interiors"])
+        else:
+            ov_rel = m.get("overrides")
+            ov = json.loads(pack.files[ov_rel].decode("utf-8")) if ov_rel and ov_rel in pack.files else None
+            by_name = (ov or {}).get("materials_by_name") or {}
+            interiors = sorted({lbl for stem in by_name if (lbl := _interior_label(stem))})
         rows.append(
             VehicleRow(
                 id=mid,
@@ -137,6 +170,7 @@ def _pack_rows(pack: BuildResult) -> list[VehicleRow]:
                 default_wheel=m.get("default_wheel"),
                 wheels=sorted(n for n, w in wheels.items() if w.get("family") == fam),
                 brake_sets=sorted(m.get("brakes") or {}),
+                interiors=interiors,
             )
         )
     return rows

@@ -19,9 +19,12 @@ from . import PACK_FORMAT, __version__
 from .catalog import Catalog, VehicleEntry, resolve_default_wheel, resolve_wheel_family
 from .convert.anim import convert_animation_file, convert_clip
 from .convert.materials import texture_refs
+from .convert.noise import bake_noise_texture
 from .convert.scene import SceneConverter, SceneFacts, SceneResult
 from .godot.glb import GlbInfo, read_glb
 from .rules import Rules
+from .scrape.climate import scrape_roof_fade_materials
+from .unreal.materials import discover_interiors, interior_swatches
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +76,7 @@ class PackBuilder:
         self.out = BuildResult(manifest={})
         self.exclude = exclude_paths or ["/Textures/Skins/", "/Skins/"]
         self._scene_cache: dict[str, SceneResult] = {}
+        self._noise_cache: dict[str, bytes] = {}
 
     # ---------- files ----------
     def add_file(self, rel: str) -> bool:
@@ -90,6 +94,21 @@ class PackBuilder:
 
     def add_json(self, rel: str, data: Any) -> None:
         self.out.files[rel] = _json_bytes(data)
+
+    def _add_noise_texture(self, png_rel: str, tres_rel: str) -> bool:
+        if any(x in "/" + png_rel for x in self.exclude):
+            return False
+        if png_rel in self.out.files:
+            return True
+        if tres_rel not in self._noise_cache:
+            baked = bake_noise_texture(self.root, tres_rel)
+            if baked is None:
+                if tres_rel not in self.out.missing:
+                    self.out.missing.append(tres_rel)
+                return False
+            self._noise_cache[tres_rel] = baked[0]
+        self.out.files[png_rel] = self._noise_cache[tres_rel]
+        return True
 
     def add_overrides_refs(self, overrides: dict[str, Any]) -> None:
         for m in overrides["materials"].values():
@@ -112,6 +131,8 @@ class PackBuilder:
         res = self.convert(scene_rel)
         self.add_json(overrides_path(scene_rel), res.overrides)
         self.add_overrides_refs(res.overrides)
+        for png_rel, tres_rel in res.facts.noise_textures.items():
+            self._add_noise_texture(png_rel, tres_rel)
         if res.facts.root_instance and res.facts.root_instance.lower().endswith(".glb"):
             self.add_file(res.facts.root_instance)
         for n in res.overrides["nodes"].values():  # child scenes instanced by the vehicle (Cybertruck tonneau …)
@@ -129,6 +150,14 @@ class PackBuilder:
     # ---------- vehicles ----------
     def build(self, vehicles: list[VehicleEntry], wheel_filter: list[str] | None = None) -> BuildResult:
         cat = self.cat
+        climate_manifest = cat.climate.to_manifest()
+        if (
+            cat.climate.noise_tres
+            and cat.climate.noise_png
+            and not self._add_noise_texture(cat.climate.noise_png, cat.climate.noise_tres)
+        ):
+            climate_manifest["airflow"]["noise_texture"] = None
+            climate_manifest["defrost_front"]["noise_texture"] = None
         manifest: dict[str, Any] = {
             "format": PACK_FORMAT,
             "generated_by": {
@@ -149,6 +178,7 @@ class PackBuilder:
                 "colors": cat.options.paints,
             },
             "environment": cat.environment.to_manifest(),
+            "climate": climate_manifest,
             "warnings": [],
         }
         families: set[str] = set()
@@ -238,12 +268,32 @@ class PackBuilder:
         variants: dict[str, Any] = {}
         for name, spec in (rules.get("variants") or {}).items():
             req = spec.get("requires", [])
-            if all(r in leaf for r in req):
+            req_any = spec.get("requires_any", [])
+            if all(r in leaf for r in req) and (not req_any or any(r in leaf for r in req_any)):
                 show = nodes_of(spec.get("show", [])) + existing(spec.get("show_nodes", []))
                 hide = nodes_of(spec.get("hide", [])) + existing(spec.get("hide_nodes", []))
                 variants[name] = {"show": show, "hide": hide}
             else:
                 variants[name] = None
+
+        # climate (airflow waves, front/rear defrosters, roof-fade materials)
+        climate: dict[str, Any] = {}
+        for ch, spec in (rules.get("climate") or {}).items():
+            nodes = (
+                nodes_of(spec.get("bindings", []))
+                + existing(spec.get("nodes", []))
+                + [n for n in f.climate_nodes.get(ch, []) if n in known]
+            )
+            if nodes:
+                climate[ch] = list(dict.fromkeys(nodes))
+        for ch, nodes in f.climate_nodes.items():
+            if ch not in climate:
+                found = [n for n in nodes if n in known]
+                if found:
+                    climate[ch] = list(dict.fromkeys(found))
+        roof_fade = scrape_roof_fade_materials(self.root, f.root_script)
+        if roof_fade:
+            climate["roof_fade_materials"] = roof_fade
 
         # defaults: show/hide after load
         d = rules.get("defaults") or {}
@@ -255,10 +305,12 @@ class PackBuilder:
         if lights_eu:
             for ch in lights_eu.values():
                 hide += ch.get("on", [])
+        climate_hide = [n for ch in ("airflow", "defrost_front", "defrost_rear") for n in climate.get(ch, [])]
+        hide += climate_hide
         hide = [
             n
             for n in dict.fromkeys(hide)
-            if n not in show or n in {x for c in lights.values() for x in c.get("on", [])}
+            if n not in show or n in {x for c in lights.values() for x in c.get("on", [])} or n in set(climate_hide)
         ]
         show = list(dict.fromkeys(n for n in show if n not in hide))
 
@@ -339,6 +391,9 @@ class PackBuilder:
 
         family = resolve_wheel_family(self.cat, v)
         default_wheel = resolve_default_wheel(self.cat, v, family)
+        ov_raw = self.out.files.get(overrides_path(v.scene))
+        ov_data = json.loads(ov_raw.decode("utf-8")) if ov_raw else {}
+        interiors = interior_swatches(discover_interiors(ov_data))
         model: dict[str, Any] = {
             "name": v.name,
             "codename": v.codename,
@@ -357,6 +412,8 @@ class PackBuilder:
             "variants": variants,
             "lights": lights,
             "lights_eu": lights_eu,
+            "climate": climate,
+            "interiors": interiors,
             "pivots": pivots,
             "markers": markers,
             "brakes": brakes,

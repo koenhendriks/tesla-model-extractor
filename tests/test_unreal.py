@@ -389,3 +389,172 @@ def test_paint_brightness_reaches_the_glb_and_sidecar(recovered: Path, rules_dir
         doc = Document.from_glb(out.glb)
         paints = [m for m in doc.materials if (m.get("extras") or {}).get("paint") == "SolidBlack"]
         assert paints and all(m["extras"]["paint_brightness"] == k for m in paints)
+
+
+def test_performance_variant_with_spoiler_only(recovered: Path, rules_dir: Path):
+    """Models without a separate performance fascia (e.g. 2017-2023 Model 3) still expose the spoiler."""
+    tscn_path = recovered / "Ego/Kiwi/Kiwi.tscn"
+    txt = tscn_path.read_text(encoding="utf-8")
+    txt = txt.replace('fascia_perf_path = NodePath("Fascia_Perf")', 'spoiler_path = NodePath("Fascia_Perf")')
+    tscn_path.write_text(txt, encoding="utf-8")
+
+    cat = build_catalog(ResourceRoot(recovered), rules_dir)
+    res = PackBuilder(cat).build([cat.vehicle("kiwi")])
+    perf = res.manifest["models"]["kiwi"]["variants"]["performance"]
+    assert perf == {"show": ["Fascia_Perf"], "hide": ["Fascia_Standard"]}
+
+    # Default export prunes the spoiler; --variant performance keeps and shows it
+    std_doc = Document.from_glb(Assembler(res, ExportOptions()).export_vehicle("kiwi").glb)
+    assert std_doc.find("Fascia_Perf") is None
+    perf_out = Assembler(res, ExportOptions(variants=frozenset({"performance", "plate_eu"}))).export_vehicle("kiwi")
+    perf_doc = Document.from_glb(perf_out.glb)
+    idx = perf_doc.find("Fascia_Perf")
+    assert idx is not None and "visible" not in (perf_doc.nodes[idx].get("extras") or {})
+
+
+def test_primitive_meshes_and_climate_materials():
+    doc = Document.empty("t", "root")
+    q_idx = add_obj_mesh  # keep import check tidy
+    assert q_idx is not None
+    from tesla_model_extractor.unreal.objmesh import add_primitive_mesh
+
+    qm = add_primitive_mesh(doc, "Airflow_left", {"type": "quad", "size": [1.0, 2.0]})
+    pm = add_primitive_mesh(doc, "Floor", {"type": "plane", "size": [4.0, 2.0]})
+    assert qm is not None and pm is not None
+    q_pos = doc.json["accessors"][doc.meshes[qm]["primitives"][0]["attributes"]["POSITION"]]
+    p_pos = doc.json["accessors"][doc.meshes[pm]["primitives"][0]["attributes"]["POSITION"]]
+    assert q_pos["min"] == [-0.5, -1.0, 0.0] and q_pos["max"] == [0.5, 1.0, 0.0]
+    assert p_pos["min"] == [-2.0, 0.0, -1.0] and p_pos["max"] == [2.0, 0.0, 1.0]
+
+    noise_png = _png([(40, 40, 40, 255), (200, 200, 200, 255)])
+    mb = MaterialBuilder(doc, TextureRepacker({"mobile/materials/noiseTexture.png": noise_png}.get))
+    air = doc.materials[
+        mb.build(
+            "airflow.material",
+            {
+                "kind": "airflow",
+                "name": "airflow",
+                "params": {"color": [1, 1, 1, 1], "Noise": "mobile/materials/noiseTexture.png"},
+            },
+        )
+    ]
+    assert mb.warnings == []
+    assert "KHR_materials_unlit" in air["extensions"]
+    assert air["alphaMode"] == "BLEND" and not air.get("doubleSided")
+    assert air["extras"]["godot_blend_mode"] == "add" and "airflow" in mb.additive
+    assert air["extras"]["climate_shader"]["kind"] == "airflow"
+    tex = _decode(doc, air["pbrMetallicRoughness"]["baseColorTexture"]["index"])
+    assert tex.getpixel((0, 0)) == (255, 255, 255, 40)
+    assert tex.getpixel((1, 0)) == (255, 255, 255, 200)
+
+    df = doc.materials[
+        mb.build(
+            "defrost_front.material",
+            {
+                "kind": "defrost_front",
+                "name": "defrost_front",
+                "params": {"color": [0.9, 0.3, 0.2, 1], "u_noise": "mobile/materials/noiseTexture.png"},
+            },
+        )
+    ]
+    dr = doc.materials[
+        mb.build(
+            "defrost_rear.material",
+            {"kind": "defrost_rear", "name": "defrost_rear", "params": {"color": [0.9, 0.3, 0.2, 1], "amplitude": 0.8}},
+        )
+    ]
+    assert df["doubleSided"] is True
+    assert df["extras"]["climate_shader"]["scroll_speed"] == [0.5, 0.0]
+    assert dr["extras"]["climate_shader"] == {"kind": "defrost_rear", "amplitude": 0.8}
+    assert mb.warnings == []
+
+
+def test_unreal_export_includes_climate_meshes_and_noise(climate_recovered: Path, rules_dir: Path, tmp_path: Path):
+    out_dir = tmp_path / "unreal"
+    rc = main(["unreal", str(climate_recovered), "--rules", str(rules_dir), "--models", "kiwi", "-o", str(out_dir)])
+    assert rc == 0
+    folder = out_dir / "kiwi"
+    assert (folder / "climate_noise.png").exists()
+    sidecar = json.loads((folder / "unreal.json").read_text())
+    assert sidecar["climate_noise"] == "climate_noise.png"
+    assert sidecar["variants"]["rhd"] == {"show": ["RHD"], "hide": ["LHD"]}
+    assert sidecar["climate"]["airflow"] == ["Airflow_left", "Airflow_right"]
+    assert sidecar["climate"]["defrost_front"] == ["Defrost_Front"]
+    assert sidecar["climate"]["defrost_rear"] == ["Defrost_Rear"]
+    assert sidecar["climate"]["roof_fade_materials"] == ["PaintFade", "Glass_Fade", "GlassTopFade"]
+    assert sidecar["climate"]["shaders"]["airflow"]["speed"] == 0.5
+    for name in ("Airflow_left", "Airflow_right", "Defrost_Front", "Defrost_Rear"):
+        assert name in sidecar["hidden_nodes"]
+
+    doc = Document.from_glb((folder / "Kiwi.glb").read_bytes())
+    for name in ("Airflow_left", "Airflow_right", "Defrost_Front", "Defrost_Rear", "BeamGlow"):
+        idx = doc.find(name)
+        assert idx is not None and "mesh" in doc.nodes[idx]
+    for name in ("Airflow_left", "Airflow_right", "Defrost_Front", "Defrost_Rear"):
+        assert doc.nodes[doc.find(name)]["extras"]["visible"] is False
+
+    # Roundtrip from asset pack zip produces identical GLB
+    pack_zip = tmp_path / "pack.zip"
+    assert main([str(climate_recovered), "--rules", str(rules_dir), "--models", "kiwi", "-o", str(pack_zip)]) == 0
+    out_dir2 = tmp_path / "unreal2"
+    assert main(["unreal", str(pack_zip), "-o", str(out_dir2)]) == 0
+    assert (out_dir2 / "kiwi" / "climate_noise.png").read_bytes() == (folder / "climate_noise.png").read_bytes()
+    assert Document.from_glb((out_dir2 / "kiwi" / "Kiwi.glb").read_bytes()).json == doc.json
+
+def test_unreal_interior_discovery_and_override(recovered: Path, rules_dir: Path, tmp_path: Path):
+    from conftest import write
+
+    black_png = recovered / "Ego/Kiwi/Textures/Black.png"
+    black_png.parent.mkdir(parents=True, exist_ok=True)
+    black_png.write_bytes(b"\x89PNG\r\n\x1a\n")
+    write(
+        recovered / "Ego/Kiwi/Interior_White.tres",
+        '[gd_resource type="SpatialMaterial" load_steps=2 format=2]\n\n'
+        '[ext_resource path="res://Ego/Kiwi/Textures/Black.png" type="Texture" id=1]\n\n'
+        '[resource]\n'
+        'resource_name = "Interior"\n'
+        'albedo_color = Color( 0.9, 0.9, 0.9, 1 )\n'
+        'albedo_texture = ExtResource( 1 )\n'
+        'roughness = 0.6\n',
+    )
+    write(
+        recovered / "Ego/Kiwi/Interior_Seats_White.tres",
+        '[gd_resource type="SpatialMaterial" format=2]\n\n'
+        '[resource]\n'
+        'resource_name = "InteriorSeats"\n'
+        'albedo_color = Color( 0.85, 0.85, 0.85, 1 )\n'
+        'roughness = 0.5\n',
+    )
+    write(
+        recovered / "Ego/Kiwi/Interior_Material.tres",
+        '[gd_resource type="SpatialMaterial" format=2]\n\n'
+        '[resource]\n'
+        'resource_name = "Interior_Material"\n'
+        'albedo_color = Color( 0.4, 0.8, 0.8, 1 )\n',
+    )
+    write(
+        recovered / "Ego/Kiwi/Interior_Black.tres",
+        '[gd_resource type="SpatialMaterial" format=2]\n\n'
+        '[resource]\n'
+        'resource_name = "Interior"\n'
+        'albedo_color = Color( 0.08, 0.08, 0.08, 1 )\n'
+        'roughness = 0.85\n',
+    )
+
+    out_dir = tmp_path / "unreal"
+    rc = main(
+        ["unreal", str(recovered), "--rules", str(rules_dir), "--models", "kiwi", "--interior", "white", "-o", str(out_dir)]
+    )
+    assert rc == 0
+    folder = out_dir / "kiwi"
+    sidecar = json.loads((folder / "unreal.json").read_text())
+    assert sidecar["interior"] == "white"
+    assert set(sidecar["interiors"]) == {"black", "white"}
+    assert sidecar["interiors"]["white"]["albedo"] == [0.9, 0.9, 0.9]
+    assert sidecar["interiors"]["white"]["seats"]["albedo"] == [0.85, 0.85, 0.85]
+
+    doc = Document.from_glb((folder / "Kiwi.glb").read_bytes())
+    int_mats = [m for m in doc.materials if (m.get("extras") or {}).get("godot", {}).get("interior")]
+    assert int_mats
+    assert all(m["pbrMetallicRoughness"]["baseColorFactor"][0] > 0.7 for m in int_mats)
+    assert all("baseColorTexture" not in m["pbrMetallicRoughness"] for m in int_mats)

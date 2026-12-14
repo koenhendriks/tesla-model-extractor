@@ -130,17 +130,29 @@ class MaterialBuilder:
             return self._built[key]
         kind = desc.get("kind", "pbr")
         if kind == "pbr":
-            mat = self._pbr(desc)
+            mat = self._pbr(desc, drop_black_albedo=interior_slot(key, desc) is not None)
         elif kind == "car_paint":
             mat = self._car_paint(desc)
         elif kind == "tinted_glass":
             mat = self._glass(desc)
         elif kind == "chrome_badge":
             mat = self._chrome(desc)
+        elif kind == "airflow":
+            mat = self._airflow(desc)
+        elif kind == "defrost_front":
+            mat = self._defrost_front(desc)
+        elif kind == "defrost_rear":
+            mat = self._defrost_rear(desc)
         else:
             mat = self._generic_shader(desc, kind)
         mat["name"] = str(desc.get("name") or self._stem(key))
-        mat.setdefault("extras", {})["godot"] = {"source": desc.get("source") or key, "kind": kind}
+        godot_extra: dict[str, Any] = {"source": desc.get("source") or key, "kind": kind}
+        slot = interior_slot(key, desc)
+        if slot is not None:
+            godot_extra["interior"] = True
+            if slot != "trim":
+                godot_extra["interior_slot"] = slot
+        mat.setdefault("extras", {})["godot"] = godot_extra
         idx = self.doc.add_material(mat)
         self._built[key] = idx
         return idx
@@ -156,7 +168,7 @@ class MaterialBuilder:
             out["offset"] = [offset[0], offset[1]]
         return out or None
 
-    def _pbr(self, d: dict[str, Any]) -> dict[str, Any]:
+    def _pbr(self, d: dict[str, Any], *, drop_black_albedo: bool = False) -> dict[str, Any]:
         uv1 = self._uv_transform(d, 1)
         uv2 = self._uv_transform(d, 2)
         alpha = float(d.get("alpha", 1.0))
@@ -167,7 +179,7 @@ class MaterialBuilder:
         }
         mat: dict[str, Any] = {"pbrMetallicRoughness": pbr}
         albedo = d.get("albedo_texture")
-        if albedo:
+        if albedo and not (drop_black_albedo and self._stem(albedo).lower() == "black"):
             tex = self._texture(("bc", albedo), lambda: self.textures.base_color(albedo), self._stem(albedo))
             pbr["baseColorTexture"] = self._info(tex, 0, uv1)
         metal, rough = d.get("metallic_texture"), d.get("roughness_texture")
@@ -288,6 +300,85 @@ class MaterialBuilder:
             }
         }
 
+    def _climate_scroll(
+        self,
+        d: dict[str, Any],
+        tex_param: str,
+        default_color: list[float],
+        uv_scale: list[float],
+        shader_extra: dict[str, Any],
+        additive: bool = False,
+        double_sided: bool = True,
+    ) -> dict[str, Any]:
+        p = d.get("params", {})
+        col = p.get("color") or default_color
+        alpha = float(col[3]) if len(col) > 3 else 1.0
+        pbr: dict[str, Any] = {
+            "baseColorFactor": _rgb(col, col) + [round(alpha, 5)],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 1.0,
+        }
+        tex_rel = p.get(tex_param)
+        if isinstance(tex_rel, str) and "/" in tex_rel:
+            tex = self._texture(
+                ("alpha_luma", tex_rel),
+                lambda: self.textures.alpha_from_luma(tex_rel),
+                self._stem(tex_rel),
+            )
+            pbr["baseColorTexture"] = self._info(tex, 0, {"scale": uv_scale})
+        mat: dict[str, Any] = {
+            "pbrMetallicRoughness": pbr,
+            "extensions": {EXT_UNLIT: {}},
+            "alphaMode": "BLEND",
+            "extras": {"climate_shader": shader_extra},
+        }
+        if double_sided:
+            mat["doubleSided"] = True
+        self.doc.use_extension(EXT_UNLIT)
+        if additive:
+            mat["extras"]["godot_blend_mode"] = "add"
+            self.additive.append(str(d.get("name") or ""))
+        return mat
+
+    def _airflow(self, d: dict[str, Any]) -> dict[str, Any]:
+        return self._climate_scroll(
+            d,
+            "Noise",
+            [1.0, 1.0, 1.0, 1.0],
+            [1.5, 0.35],
+            {"kind": "airflow", "uv_scale": [1.5, 0.35], "scroll_speed": [0.0, -0.8], "speed": 0.5, "loop": 10.0},
+            additive=True,
+            double_sided=False,
+        )
+
+    def _defrost_front(self, d: dict[str, Any]) -> dict[str, Any]:
+        return self._climate_scroll(
+            d,
+            "u_noise",
+            [0.92941, 0.30588, 0.23137, 1.0],
+            [0.2, 1.0],
+            {"kind": "defrost_front", "uv_scale": [0.2, 1.0], "scroll_speed": [0.5, 0.0], "speed": 0.5, "loop": 10.0},
+            additive=False,
+        )
+
+    def _defrost_rear(self, d: dict[str, Any]) -> dict[str, Any]:
+        p = d.get("params", {})
+        col = p.get("color") or [0.92941, 0.30588, 0.23137, 1.0]
+        alpha = float(col[3]) if len(col) > 3 else 1.0
+        mat: dict[str, Any] = {
+            "pbrMetallicRoughness": {
+                "baseColorFactor": _rgb(col, col) + [round(alpha, 5)],
+                "metallicFactor": 0.0,
+                "roughnessFactor": 1.0,
+            },
+            "extensions": {EXT_UNLIT: {}},
+            "alphaMode": "BLEND",
+            "doubleSided": True,
+            "extras": {"climate_shader": {"kind": "defrost_rear", "amplitude": float(p.get("amplitude", 1.0))}},
+        }
+        self.doc.use_extension(EXT_UNLIT)
+        return mat
+
     def _generic_shader(self, d: dict[str, Any], kind: str) -> dict[str, Any]:
         p = d.get("params", {})
         color = p.get("color") or p.get("albedo") or p.get("color_background") or [1.0, 1.0, 1.0, 1.0]
@@ -312,6 +403,91 @@ class MaterialBuilder:
             mat["pbrMetallicRoughness"]["baseColorTexture"] = self._info(tex)
         self.warnings.append(f"{d.get('name')}: {kind} shader ({d.get('shader')}) approximated as unlit blend")
         return mat
+
+
+def interior_slot(key: str, desc: dict[str, Any]) -> str | None:
+    """Return the interior material slot ('trim', 'seats', or 'decor') when `desc` is swappable via --interior."""
+    name = str(desc.get("name") or "")
+    stem = str(desc.get("source") or key).rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    low = stem.lower()
+    if name == "InteriorSeats" or low.startswith("interior_seats_"):
+        return "seats"
+    if name == "Decor" or low.startswith("decor_"):
+        return "decor"
+    if name == "Interior" or (
+        low.startswith("interior_") and not low.startswith("interior_fade") and low != "interior_material"
+    ):
+        return "trim"
+    return None
+
+
+def is_interior_material(key: str, desc: dict[str, Any]) -> bool:
+    """True when `desc` represents a swappable vehicle interior material."""
+    return interior_slot(key, desc) is not None
+
+
+def discover_interiors(ov: dict[str, Any]) -> dict[str, dict[str, tuple[str, dict[str, Any]]]]:
+    """Find sibling `Interior_<Name>` (plus optional `Interior_Seats_<Name>` / `Decor_<Name>`) materials."""
+    by_name: dict[str, str] = ov.get("materials_by_name") or {}
+    materials: dict[str, Any] = ov.get("materials") or {}
+    low_by_name = {stem.lower(): (stem, key) for stem, key in sorted(by_name.items())}
+    out: dict[str, dict[str, tuple[str, dict[str, Any]]]] = {}
+
+    def _valid(stem_low: str) -> tuple[str, dict[str, Any]] | None:
+        hit = low_by_name.get(stem_low)
+        if not hit:
+            return None
+        key = hit[1]
+        desc = materials.get(key)
+        if not desc or desc.get("kind") in ("binary_unsupported", "missing"):
+            return None
+        return key, desc
+
+    for low, (_stem, key) in sorted(low_by_name.items()):
+        if (
+            not low.startswith("interior_")
+            or low.startswith("interior_fade")
+            or low.startswith("interior_seats_")
+            or low == "interior_material"
+        ):
+            continue
+        desc = materials.get(key)
+        if not desc or desc.get("kind") in ("binary_unsupported", "missing"):
+            continue
+        label = low[len("interior_") :]
+        if not label:
+            continue
+        slots: dict[str, tuple[str, dict[str, Any]]] = {"trim": (key, desc)}
+        seats = _valid(f"interior_seats_{label}")
+        if seats is not None:
+            slots["seats"] = seats
+        decor = _valid(f"decor_{label}")
+        if decor is not None:
+            slots["decor"] = decor
+        out.setdefault(label, slots)
+    return out
+
+
+def interior_swatches(discovered: dict[str, dict[str, tuple[str, dict[str, Any]]]]) -> dict[str, dict[str, Any]]:
+    """Build JSON-serialisable `{label: {albedo, metallic, roughness, seats?, decor?}}` swatches."""
+
+    def _swatch(desc: dict[str, Any]) -> dict[str, Any]:
+        albedo = desc.get("albedo") or [0.1, 0.1, 0.1]
+        return {
+            "albedo": [round(float(x), 5) for x in albedo[:3]],
+            "metallic": float(desc.get("metallic", 0.0)),
+            "roughness": float(desc.get("roughness", 0.9)),
+        }
+
+    out: dict[str, dict[str, Any]] = {}
+    for name, slots in sorted(discovered.items()):
+        entry = _swatch(slots["trim"][1])
+        if "seats" in slots:
+            entry["seats"] = _swatch(slots["seats"][1])
+        if "decor" in slots:
+            entry["decor"] = _swatch(slots["decor"][1])
+        out[name] = entry
+    return out
 
 
 def _texture_infos(mat: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:

@@ -22,12 +22,13 @@ names of a scene – everything you need to write its rules.
 |---|---|
 | `lights.<channel>.on` / `.off` | bindings whose nodes are visible while the light is on / off; `on_nodes` / `off_nodes` are literal node names for parts without a binding |
 | `lights_eu` | channel overrides used with an EU plate; emitted only when the scene has `*_global_path` bindings |
-| `variants.<name>` | `requires` (bindings that must exist), `show`, `hide` (bindings), `show_nodes`, `hide_nodes` |
+| `variants.<name>` | `requires` / `requires_any` (bindings that must exist), `show`, `hide` (bindings), `show_nodes`, `hide_nodes` |
 | `defaults` | `hide_bindings`, `hide_nodes`, `show_bindings`, `show_nodes` applied right after load |
 | `closures.<channel>` | ordered regexes matched against the AnimationPlayer node name, then the clip name |
 | `pivots` | wheel / brake / charge port / front / rear bindings, in card order LF, RF, RL, RR |
 | `markers.aliases` | `marker_name` → card marker id (`chargePort` → `charge_port`) |
 | `brakes.sets` | root property prefix → brake set name; `brakes.default` |
+| `climate` | `airflow` / `defrost_front` / `defrost_rear` `bindings` and literal `nodes` toggled when climate or defrosters are active |
 | `exclude_paths` | substrings of files never packed (seasonal wraps) |
 
 ## `<codename>.yaml`

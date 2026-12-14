@@ -109,3 +109,60 @@ def test_anim_old_style_vector_tracks_merge_into_partial_transform_keys():
     assert "scale" not in t["keys"][0]
     q = quat_from_euler_yxz_deg([0, 90, 0])
     assert abs(q[1] - 0.70710678) < 1e-6 and abs(q[3] - 0.70710678) < 1e-6
+
+
+def test_noise_texture_baker_deterministic_and_seamless():
+    from io import BytesIO
+
+    from PIL import Image
+
+    from tesla_model_extractor.convert.noise import NoiseSpec, parse_noise_texture, render_noise_png
+    from tesla_model_extractor.godot.text import parse_text
+
+    gf = parse_text(
+        '[gd_resource type="NoiseTexture" load_steps=2 format=2]\n\n'
+        '[sub_resource type="OpenSimplexNoise" id=1]\n'
+        "octaves = 1\n"
+        "period = 32.0\n\n"
+        "[resource]\n"
+        "width = 64\n"
+        "height = 64\n"
+        "seamless = true\n"
+        "noise = SubResource( 1 )\n",
+        None,
+    )
+    spec = parse_noise_texture(gf)
+    assert spec == NoiseSpec(width=64, height=64, seamless=True, seed=0, octaves=1, period=32.0)
+    png1 = render_noise_png(spec)
+    png2 = render_noise_png(spec)
+    assert png1 == png2
+    img = Image.open(BytesIO(png1))
+    assert img.size == (64, 64)
+    vals = list(img.convert("L").getdata())
+    assert min(vals) < 80 and max(vals) > 175
+    px = img.convert("L").load()
+    # Seamless torus: opposite borders match smoothly
+    assert max(abs(px[0, y] - px[63, y]) for y in range(64)) < 40
+    assert max(abs(px[x, 0] - px[x, 63]) for x in range(64)) < 40
+
+
+def test_scene_climate_primitives_and_shaders(climate_recovered: Path):
+    root = ResourceRoot(climate_recovered)
+    res = convert_scene(root, "Ego/Kiwi/Kiwi.tscn")
+    ov, f = res.overrides, res.facts
+    assert f.inline_meshes == []
+    assert ov["nodes"]["Airflow_left"]["primitive"] == {"type": "quad", "size": [1.0, 1.0]}
+    assert ov["nodes"]["Airflow_left"]["visible"] is False
+    assert ov["nodes"]["BeamGlow"]["primitive"] == {"type": "plane", "size": [2.5, 1.5]}
+    assert ov["nodes"]["BeamGlow"]["materials"] == {"0": "Ego/Kiwi/Paint.material"}
+    air_mat = ov["materials"]["mobile/materials/airflow.material"]
+    assert air_mat["kind"] == "airflow"
+    assert air_mat["params"]["Noise"] == "mobile/materials/noiseTexture.png"
+    assert ov["materials"]["mobile/materials/defrost_front.material"]["kind"] == "defrost_front"
+    assert ov["materials"]["mobile/materials/defrost_rear.material"]["kind"] == "defrost_rear"
+    assert f.noise_textures == {"mobile/materials/noiseTexture.png": "mobile/materials/noiseTexture.tres"}
+    assert f.climate_nodes == {
+        "airflow": ["Airflow_left", "Airflow_right"],
+        "defrost_front": ["Defrost_Front"],
+        "defrost_rear": ["Defrost_Rear"],
+    }

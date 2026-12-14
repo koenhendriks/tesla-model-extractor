@@ -77,6 +77,11 @@ def _refs(m: dict[str, Any]) -> tuple[list[str], list[str]]:
         req.append(c["overrides"])
     if (m.get("environment") or {}).get("panorama"):
         opt.append(m["environment"]["panorama"])
+    climate = m.get("climate") or {}
+    for section_key in ("airflow", "defrost_front"):
+        nt = (climate.get(section_key) or {}).get("noise_texture")
+        if isinstance(nt, str) and nt and nt not in req:
+            req.append(nt)
     return req, opt
 
 
@@ -161,6 +166,8 @@ def validate_pack(path: Path, max_mib: float = DEFAULT_MAX_MIB) -> Report:
             for var in (model.get("variants") or {}).values():
                 if var:
                     names += var.get("show", []) + var.get("hide", [])
+            for ch in ("airflow", "defrost_front", "defrost_rear"):
+                names += (model.get("climate") or {}).get(ch, [])
             names += model.get("pivots", {}).get("wheels", []) + model.get("pivots", {}).get("brakes", [])
             for n in dict.fromkeys(names):
                 if n not in known:

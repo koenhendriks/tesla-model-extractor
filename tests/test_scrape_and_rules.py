@@ -55,3 +55,28 @@ def test_unknown_codename_gets_defaults():
     r = rules_for_scene("Ego/Mango/Mango.tscn")
     assert r["id"] == "mango" and r["name"] == "Mango" and r["closures"]["frunk"]
     assert slug("BayberryE41") == "bayberry_e41" and slug("S_Palladium") == "s_palladium" and slug("3_High") == "3_high"
+
+
+def test_scrape_climate_and_roof_fade(climate_recovered: Path):
+    from tesla_model_extractor.scrape.climate import scrape_climate, scrape_roof_fade_materials
+
+    root = ResourceRoot(climate_recovered)
+    cfg = scrape_climate(root)
+    assert cfg.present is True
+    assert cfg.warnings == []
+    m = cfg.to_manifest()
+    assert m["airflow"]["colors"] == {"cold": "#FFFFFF", "heat": "#EA4040"}
+    assert m["airflow"]["colors_above"] == {"cold": "#707070", "heat": "#704040"}
+    assert m["airflow"]["uv_scale"] == [1.5, 0.35]
+    assert m["airflow"]["scroll_speed"] == [0.0, -0.8]
+    assert m["airflow"]["noise_texture"] == "mobile/materials/noiseTexture.png"
+    assert m["airflow"]["noise"]["seamless"] is True and m["airflow"]["noise"]["period"] == 90.2
+    assert m["defrost_front"]["color"] == "#ED4E3B"
+    assert m["defrost_front"]["uv_scale"] == [0.2, 1.0] and m["defrost_front"]["scroll_speed"] == [0.5, 0.0]
+    assert m["defrost_rear"]["color"] == "#ED4E3B" and m["defrost_rear"]["amplitude"] == 1.0
+    assert m["roof_fade_duration_s"] == 0.75
+    assert scrape_roof_fade_materials(root, "Ego/Kiwi/Script/Kiwi.gd") == [
+        "PaintFade",
+        "Glass_Fade",
+        "GlassTopFade",
+    ]

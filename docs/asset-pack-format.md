@@ -31,6 +31,7 @@ of all installed packs into an `index.json` for the card.
   "cables":   { "<port type>": Cable },  // "CCS", "EU", "US", "GB", …
   "paints":   { "base_roughness": 0.04, "base_metallic": 0.3, "fallback": Paint, "colors": { "<Name>": Paint } },
   "environment": Environment,
+  "climate": Climate,
   "warnings": [ "…" ]
 }
 ```
@@ -69,6 +70,18 @@ of all installed packs into an `index.json` for the card.
     "turn_l": {...}, "turn_r": {...}, "reverse": {...}, "fog": {...}
   },
   "lights_eu": { … } | null,              // full table to use instead of `lights` with an EU plate (rear lights differ)
+  "climate": {                            // climate overlays (airflow waves, defrosters, roof-fade materials)
+    "airflow": ["Airflow_left", "Airflow_right"],
+    "defrost_front": ["Defrost_Front"],
+    "defrost_rear": ["Defrost_Rear"],
+    "roof_fade_materials": ["GlassTopFade", "Interior_Fade", …]
+  },
+  "interiors": {                          // alternative interior trim / seat / decor swatches (if present)
+    "black": { "albedo": [0.08, 0.08, 0.08], "metallic": 0.0, "roughness": 0.5,
+               "seats": { "albedo": [0.08, 0.08, 0.08], "metallic": 0.0, "roughness": 0.8 } },
+    "white": { "albedo": [0.87, 0.87, 0.87], "metallic": 0.0, "roughness": 0.5,
+               "seats": { … }, "decor": { … } }
+  },
   "pivots": { "wheels": ["Wheel_LF_Spatial", "Wheel_RF_Spatial", "Wheel_RL_Spatial", "Wheel_RR_Spatial"],
               "brakes": ["Brake_LF_Spatial", …], "charge_port": "ChargePortMarker", "front": "FrontMarker", "rear": "RearMarker" },
   "markers": [                            // hotspot anchors
@@ -80,7 +93,7 @@ of all installed packs into an `index.json` for the card.
   "brakes_default": "standard",
   "wheel_family": "Ego/Wheels_Bayberry",
   "default_wheel": "Crossflow19",
-  "inline_meshes": ["Airflow_left", …],   // nodes whose mesh could not be exported (decorative)
+  "inline_meshes": [],   // nodes whose mesh could not be exported (decorative)
   "excluded": ["/Textures/Skins/"],
   "warnings": []
 }
@@ -144,6 +157,30 @@ colour its look.
 `camera.pivot_deg` is the Euler rotation (degrees, XYZ) of the camera pivot at the car's origin and `offset` the
 camera position inside that pivot (the app places the camera 6.7 m up the pivot's Y axis and rotates the pivot).
 
+### Climate
+
+```jsonc
+{
+  "airflow": {
+    "colors": { "cold": "#FFFFFF", "heat": "#EA4040" },
+    "colors_above": { "cold": "#707070", "heat": "#704040" },
+    "speed": 0.5, "loop": 10.0, "uv_scale": [1.5, 0.35], "scroll_speed": [0.0, -0.8],
+    "blend_mode": "add", "unshaded": true, "depth_test_disable_above": true,
+    "noise_texture": "mobile/materials/noiseTexture.png",
+    "noise": { "width": 512, "height": 512, "seamless": true, "seed": 0, "octaves": 1, "period": 90.2, "persistence": 0.5, "lacunarity": 2.0 }
+  },
+  "defrost_front": {
+    "color": "#ED4E3B", "speed": 0.5, "loop": 10.0, "uv_scale": [0.2, 1.0], "scroll_speed": [0.5, 0.0],
+    "unshaded": true, "cull_disabled": true, "depth_test_disable_above": true,
+    "noise_texture": "mobile/materials/noiseTexture.png"
+  },
+  "defrost_rear": { "color": "#ED4E3B", "amplitude": 1.0, "unshaded": true, "cull_disabled_above": true },
+  "roof_fade_duration_s": 0.75
+}
+```
+
+`noise_texture` is baked into the pack as a seamless PNG from Godot's `OpenSimplexNoise` `NoiseTexture` resource.
+
 ## `*.overrides.json`
 
 Produced for every `.tscn` (vehicles, wheels, brakes, cables):
@@ -158,6 +195,7 @@ Produced for every `.tscn` (vehicles, wheels, brakes, cables):
   "nodes": {
     "<node name>": { "parent": "Door_LF_Spatial", "type": "Spatial", "instance": "…tscn", "visible": false,
                      "matrix": [16 floats, column-major], "mesh": "….obj", "inline_mesh": true,
+                     "primitive": { "type": "quad" | "plane", "size": [1.0, 1.0] },
                      "materials": { "<surface index>": "<material key>" },
                      "name": "Dashboard" }   // only when the key is not the node name, see below
   },
@@ -188,7 +226,7 @@ path, `<parent>/<name>`, with their real name in `name`. Markers, bindings and p
   "transparent": true, "unshaded": false, "cull_mode": 0, "blend_mode": 0, "depth_draw_mode": 0, "render_priority": 0 }
 
 // ShaderMaterial
-{ "kind": "car_paint" | "tinted_glass" | "chrome_badge" | "beam_glow" | "power_flow" | "shader",
+{ "kind": "car_paint" | "tinted_glass" | "chrome_badge" | "beam_glow" | "power_flow" | "airflow" | "defrost_front" | "defrost_rear" | "shader",
   "shader": "shaders/opaque_skybox.shader", "params": { "<param>": number | [floats] | "…png" }, "render_priority": 0 }
 ```
 
