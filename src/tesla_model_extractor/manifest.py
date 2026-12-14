@@ -24,6 +24,7 @@ from .convert.scene import SceneConverter, SceneFacts, SceneResult
 from .godot.glb import GlbInfo, read_glb
 from .rules import Rules
 from .scrape.climate import scrape_roof_fade_materials
+from .unreal.materials import discover_interiors, interior_swatches
 
 log = logging.getLogger(__name__)
 
@@ -390,6 +391,9 @@ class PackBuilder:
 
         family = resolve_wheel_family(self.cat, v)
         default_wheel = resolve_default_wheel(self.cat, v, family)
+        ov_raw = self.out.files.get(overrides_path(v.scene))
+        ov_data = json.loads(ov_raw.decode("utf-8")) if ov_raw else {}
+        interiors = interior_swatches(discover_interiors(ov_data))
         model: dict[str, Any] = {
             "name": v.name,
             "codename": v.codename,
@@ -409,6 +413,7 @@ class PackBuilder:
             "lights": lights,
             "lights_eu": lights_eu,
             "climate": climate,
+            "interiors": interiors,
             "pivots": pivots,
             "markers": markers,
             "brakes": brakes,

@@ -128,6 +128,9 @@ def _parser() -> argparse.ArgumentParser:
         "--paint", metavar="NAME", help="paint from the app's table (see `list`); default: the app's fallback"
     )
     un.add_argument(
+        "--interior", metavar="NAME", help="interior trim material (e.g. white, black, cream); default: scene default"
+    )
+    un.add_argument(
         "--variant",
         metavar="V[,V…]",
         default=",".join(sorted(DEFAULT_VARIANTS)),
@@ -366,6 +369,7 @@ def export_options(args: argparse.Namespace) -> ExportOptions:
         wheel=wheel_option(args.wheels),
         brakes=None if args.brakes == "none" else args.brakes,
         paint=args.paint,
+        interior=args.interior,
         yaw_deg=args.yaw,
         flip_normal_green=not args.keep_normal_y,
         paint_brightness=args.paint_brightness,

@@ -237,6 +237,10 @@ class AdvancedView(QWidget):
         self.paint.setToolTip("--paint: colour from the app's paint table")
         form.addRow("Paint", self.paint)
 
+        self.interior = QComboBox()
+        self.interior.setToolTip("--interior: interior trim & seat colour (where the vehicle has it)")
+        form.addRow("Interior", self.interior)
+
         variants = QWidget()
         vl = QHBoxLayout(variants)
         vl.setContentsMargins(0, 0, 0, 0)
@@ -294,7 +298,7 @@ class AdvancedView(QWidget):
         for x in (self.v_perf, self.v_rhd, self.v_seats, self.separate_wheels, self.cables, self.keep_all):
             x.toggled.connect(self._refresh_command)
         self.keep_normal_y.toggled.connect(self._refresh_command)
-        for c in (self.paint, self.plate, self.wheel, self.brakes):
+        for c in (self.paint, self.interior, self.plate, self.wheel, self.brakes):
             c.currentIndexChanged.connect(self._refresh_command)
         self.yaw.valueChanged.connect(self._refresh_command)
         self.paint_brightness.valueChanged.connect(self._refresh_command)
@@ -472,6 +476,7 @@ class AdvancedView(QWidget):
             output_dir=self.output_edit.text().strip(),
             models=self.checked_models(),
             paint=self.paint.currentData() or "",
+            interior=self.interior.currentData() or "",
             performance=self.v_perf.isChecked(),
             rhd=self.v_rhd.isChecked(),
             seats_7=self.v_seats.isChecked(),
@@ -659,6 +664,7 @@ class AdvancedView(QWidget):
         """Paints, wheels and brake sets on offer depend on the session and the selected vehicles."""
         pending = self._pending
         keep_paint = (pending.paint if pending else None) or self.paint.currentData() or ""
+        keep_interior = (pending.interior if pending else None) or self.interior.currentData() or ""
         keep_wheel = (pending.wheel if pending else None) or self.wheel.currentData() or "default"
         keep_brakes = (pending.brakes if pending else None) or self.brakes.currentData() or "default"
         keep_custom = set(pending.pack_wheel_names) if pending else set(self.state().pack_wheel_names)
@@ -668,6 +674,7 @@ class AdvancedView(QWidget):
         paints = self.session.paints() if self.session else []
         wheels = sorted({w for r in sel for w in r.wheels})
         sets = sorted({b for r in sel for b in r.brake_sets})
+        interiors = sorted({i for r in sel for i in r.interiors})
         all_wheels = self.session.all_wheels() if self.session else []
 
         def fill(combo: QComboBox, items: list[tuple[str, str]], keep: str) -> None:
@@ -679,6 +686,7 @@ class AdvancedView(QWidget):
             combo.blockSignals(False)
 
         fill(self.paint, [("App default", "")] + [(p, p) for p in paints], keep_paint)
+        fill(self.interior, [("App default", "")] + [(i.capitalize(), i) for i in interiors], keep_interior)
         fill(self.wheel, [("Vehicle default", "default"), ("No wheels", "none")] + [(w, w) for w in wheels], keep_wheel)
         fill(self.brakes, [("Vehicle default", "default"), ("No brakes", "none")] + [(b, b) for b in sets], keep_brakes)
 

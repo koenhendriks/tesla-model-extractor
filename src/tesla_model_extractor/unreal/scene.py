@@ -19,7 +19,14 @@ from .. import __version__
 from ..manifest import BuildResult
 from .anim import add_animation
 from .gltf import Document, quat_mul, set_matrix, yaw_quat
-from .materials import DEFAULT_PAINT_BRIGHTNESS, MaterialBuilder, Paint
+from .materials import (
+    DEFAULT_PAINT_BRIGHTNESS,
+    MaterialBuilder,
+    Paint,
+    discover_interiors,
+    interior_slot,
+    interior_swatches,
+)
 from .objmesh import add_obj_mesh, add_primitive_mesh
 from .textures import TextureRepacker
 
@@ -38,6 +45,7 @@ class ExportOptions:
     wheel: str | None = "default"  # API wheel name, "default" or None (no wheels)
     brakes: str | None = "default"  # brake set name, "default" or None
     paint: str | None = None  # paint name from the table; None = the app's fallback paint
+    interior: str | None = None  # interior name (e.g. "white", "black", "cream"); None = scene default
     yaw_deg: float = 0.0
     flip_normal_green: bool = True
     paint_brightness: float = DEFAULT_PAINT_BRIGHTNESS  # 1 = the app's raw paint values (see materials.py)
@@ -79,6 +87,8 @@ class Assembler:
         self.hidden: set[int] = set()
         self._overridden: set[tuple[int, int]] = set()  # (mesh, primitive) with a .tscn material
         self._by_key: dict[str, int] = {}  # overrides key → index for nodes keyed by path, not by their name
+        self._interior_override: dict[str, tuple[str, dict[str, Any]]] | None = None
+        self._interiors: dict[str, dict[str, Any]] = {}
 
     # ---------- setup ----------
     def _materials(self, paint: Paint | None) -> MaterialBuilder:
@@ -107,6 +117,8 @@ class Assembler:
         self.hidden = set()
         self._overridden = set()
         self._by_key = {}
+        self._interior_override = None
+        self._interiors = {}
 
     # ---------- scenes ----------
     def attach_scene(self, overrides_rel: str, parent: int, glb_hint: str | None = None) -> int | None:
@@ -130,9 +142,29 @@ class Assembler:
             root = self.doc.add_node(root_name, parent)
         if root_info.get("matrix"):
             set_matrix(self.doc.nodes[root], root_info["matrix"])
+        if parent == self.doc.root:
+            self._setup_interiors(ov)
         self._apply_nodes(ov, root, overrides_rel)
         self._fallback_materials(ov, root)
         return root
+
+    def _setup_interiors(self, ov: dict[str, Any]) -> None:
+        discovered = discover_interiors(ov)
+        self._interiors.update(interior_swatches(discovered))
+        if self.opt.interior:
+            chosen = discovered.get(self.opt.interior.strip().lower())
+            if chosen is None:
+                self.warnings.append(f"unknown interior {self.opt.interior!r}; using default interior")
+            else:
+                self._interior_override = chosen
+
+    def _override_interior(self, key: str, desc: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        if self._interior_override is None:
+            return key, desc
+        slot = interior_slot(key, desc)
+        if slot and slot in self._interior_override:
+            return self._interior_override[slot]
+        return key, desc
 
     def _subtree_index(self, root: int) -> dict[str, list[int]]:
         keyed = {i: key for key, i in self._by_key.items()}
@@ -265,13 +297,14 @@ class Assembler:
             if desc.get("kind") in ("binary_unsupported", "missing"):
                 self.warnings.append(f"{node.get('name')}: material {key} could not be converted ({desc.get('kind')})")
                 continue
+            key, desc = self._override_interior(key, desc)
             prims[i]["material"] = self.mats.build(key, desc, _texcoords(prims[i]))
             self._overridden.add((mesh, i))
 
     def _fallback_materials(self, ov: dict[str, Any], root: int) -> None:
         by_name: dict[str, str] = ov.get("materials_by_name") or {}
         materials: dict[str, Any] = ov.get("materials", {})
-        if not by_name:
+        if not by_name and self._interior_override is None:
             return
         for idx in self.doc.descendants(root):
             node = self.doc.nodes[idx]
@@ -282,9 +315,25 @@ class Assembler:
                     continue
                 glb_name = self.doc.materials[prim["material"]].get("name", "")
                 key = by_name.get(glb_name)
-                if not key or key not in materials or materials[key].get("kind") in ("binary_unsupported", "missing"):
-                    continue
-                prim["material"] = self.mats.build(key, materials[key], _texcoords(prim))
+                desc = materials.get(key) if key else None
+                if desc is None or desc.get("kind") in ("binary_unsupported", "missing"):
+                    fb_slot = (
+                        "seats"
+                        if glb_name == "InteriorSeats"
+                        else "decor"
+                        if glb_name == "Decor"
+                        else "trim"
+                        if glb_name == "Interior"
+                        else None
+                    )
+                    if self._interior_override is not None and fb_slot and fb_slot in self._interior_override:
+                        key, desc = self._interior_override[fb_slot]
+                    else:
+                        continue
+                else:
+                    key, desc = self._override_interior(key, desc)  # type: ignore[arg-type]
+                assert key is not None and desc is not None
+                prim["material"] = self.mats.build(key, desc, _texcoords(prim))
                 self._overridden.add((node["mesh"], pi))
 
     # ---------- vehicle ----------
@@ -323,6 +372,8 @@ class Assembler:
             "paint": self.mats.paint.name if self.mats.paint else None,
             "paint_brightness": self.opt.paint_brightness,
             "paints": self.manifest.get("paints"),
+            "interior": self.opt.interior.strip().lower() if self.opt.interior and self._interior_override else None,
+            "interiors": self._interiors,
             "wheel": wheel,
             "brakes": brakes,
             "variants_applied": sorted(self.opt.variants),

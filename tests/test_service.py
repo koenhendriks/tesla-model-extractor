@@ -52,6 +52,16 @@ def test_find_vehicles(recovered: Path, rules_dir: Path):
 
 
 def test_build_packs_and_open_the_pack(recovered: Path, rules_dir: Path, tmp_path: Path):
+    from conftest import write
+
+    write(
+        recovered / "Ego/Kiwi/Interior_White.tres",
+        '[gd_resource type="SpatialMaterial" format=2]\n\n'
+        '[resource]\n'
+        'resource_name = "Interior"\n'
+        'albedo_color = Color( 0.9, 0.9, 0.9, 1 )\n'
+        'roughness = 0.6\n',
+    )
     s = open_source(recovered, rules_dir=rules_dir, allow_download=False)
     out = build_packs(s, find_vehicles(s, ["kiwi"]), tmp_path / "packs", output_is_target=False)
     assert len(out) == 1 and out[0].validation.ok
@@ -61,6 +71,8 @@ def test_build_packs_and_open_the_pack(recovered: Path, rules_dir: Path, tmp_pat
     pack = open_source(out[0].target, accept_pack=True)
     assert pack.is_pack and [r.id for r in pack.vehicles()] == ["kiwi"]
     assert pack.vehicles()[0].wheels == ["Orbit19"]
+    assert pack.vehicles()[0].interiors == ["white"]
+    assert pack.pack.manifest["models"]["kiwi"]["interiors"]["white"]["albedo"] == [0.9, 0.9, 0.9]
     assert "SolidBlack" in pack.paints()
 
 

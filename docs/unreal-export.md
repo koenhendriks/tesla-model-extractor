@@ -31,6 +31,7 @@ tesla-model-extract unreal recovered-dir --models model_s --wheels none --brakes
 |---|---|
 | `--models ID,…` / `--all` | which vehicles (ids as shown by `list`) |
 | `--paint NAME` | paint from the app's table (`list` prints the names). Default: the app's fallback paint; the Cybertruck keeps its stainless shader values unless a paint is given |
+| `--interior NAME` | interior trim material (e.g. `white`, `black`, `cream`); default: scene default |
 | `--paint-brightness FACTOR` | brighten the app's very dark paint colours for a normally lit scene (default 8; 1 = the raw app values, what earlier versions exported). See [Material translation notes](#material-translation-notes) |
 | `--variant V,…` | looks to bake in: `performance`, `rhd`, `plate_eu` (default), `plate_us`, `seats_7`. Parts of the other looks are removed |
 | `--keep-all` | keep every part; variants are only listed in the sidecar |

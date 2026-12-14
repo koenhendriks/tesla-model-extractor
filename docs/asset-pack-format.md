@@ -76,6 +76,12 @@ of all installed packs into an `index.json` for the card.
     "defrost_rear": ["Defrost_Rear"],
     "roof_fade_materials": ["GlassTopFade", "Interior_Fade", …]
   },
+  "interiors": {                          // alternative interior trim / seat / decor swatches (if present)
+    "black": { "albedo": [0.08, 0.08, 0.08], "metallic": 0.0, "roughness": 0.5,
+               "seats": { "albedo": [0.08, 0.08, 0.08], "metallic": 0.0, "roughness": 0.8 } },
+    "white": { "albedo": [0.87, 0.87, 0.87], "metallic": 0.0, "roughness": 0.5,
+               "seats": { … }, "decor": { … } }
+  },
   "pivots": { "wheels": ["Wheel_LF_Spatial", "Wheel_RF_Spatial", "Wheel_RL_Spatial", "Wheel_RR_Spatial"],
               "brakes": ["Brake_LF_Spatial", …], "charge_port": "ChargePortMarker", "front": "FrontMarker", "rear": "RearMarker" },
   "markers": [                            // hotspot anchors

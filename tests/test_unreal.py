@@ -500,3 +500,61 @@ def test_unreal_export_includes_climate_meshes_and_noise(climate_recovered: Path
     assert main(["unreal", str(pack_zip), "-o", str(out_dir2)]) == 0
     assert (out_dir2 / "kiwi" / "climate_noise.png").read_bytes() == (folder / "climate_noise.png").read_bytes()
     assert Document.from_glb((out_dir2 / "kiwi" / "Kiwi.glb").read_bytes()).json == doc.json
+
+def test_unreal_interior_discovery_and_override(recovered: Path, rules_dir: Path, tmp_path: Path):
+    from conftest import write
+
+    black_png = recovered / "Ego/Kiwi/Textures/Black.png"
+    black_png.parent.mkdir(parents=True, exist_ok=True)
+    black_png.write_bytes(b"\x89PNG\r\n\x1a\n")
+    write(
+        recovered / "Ego/Kiwi/Interior_White.tres",
+        '[gd_resource type="SpatialMaterial" load_steps=2 format=2]\n\n'
+        '[ext_resource path="res://Ego/Kiwi/Textures/Black.png" type="Texture" id=1]\n\n'
+        '[resource]\n'
+        'resource_name = "Interior"\n'
+        'albedo_color = Color( 0.9, 0.9, 0.9, 1 )\n'
+        'albedo_texture = ExtResource( 1 )\n'
+        'roughness = 0.6\n',
+    )
+    write(
+        recovered / "Ego/Kiwi/Interior_Seats_White.tres",
+        '[gd_resource type="SpatialMaterial" format=2]\n\n'
+        '[resource]\n'
+        'resource_name = "InteriorSeats"\n'
+        'albedo_color = Color( 0.85, 0.85, 0.85, 1 )\n'
+        'roughness = 0.5\n',
+    )
+    write(
+        recovered / "Ego/Kiwi/Interior_Material.tres",
+        '[gd_resource type="SpatialMaterial" format=2]\n\n'
+        '[resource]\n'
+        'resource_name = "Interior_Material"\n'
+        'albedo_color = Color( 0.4, 0.8, 0.8, 1 )\n',
+    )
+    write(
+        recovered / "Ego/Kiwi/Interior_Black.tres",
+        '[gd_resource type="SpatialMaterial" format=2]\n\n'
+        '[resource]\n'
+        'resource_name = "Interior"\n'
+        'albedo_color = Color( 0.08, 0.08, 0.08, 1 )\n'
+        'roughness = 0.85\n',
+    )
+
+    out_dir = tmp_path / "unreal"
+    rc = main(
+        ["unreal", str(recovered), "--rules", str(rules_dir), "--models", "kiwi", "--interior", "white", "-o", str(out_dir)]
+    )
+    assert rc == 0
+    folder = out_dir / "kiwi"
+    sidecar = json.loads((folder / "unreal.json").read_text())
+    assert sidecar["interior"] == "white"
+    assert set(sidecar["interiors"]) == {"black", "white"}
+    assert sidecar["interiors"]["white"]["albedo"] == [0.9, 0.9, 0.9]
+    assert sidecar["interiors"]["white"]["seats"]["albedo"] == [0.85, 0.85, 0.85]
+
+    doc = Document.from_glb((folder / "Kiwi.glb").read_bytes())
+    int_mats = [m for m in doc.materials if (m.get("extras") or {}).get("godot", {}).get("interior")]
+    assert int_mats
+    assert all(m["pbrMetallicRoughness"]["baseColorFactor"][0] > 0.7 for m in int_mats)
+    assert all("baseColorTexture" not in m["pbrMetallicRoughness"] for m in int_mats)

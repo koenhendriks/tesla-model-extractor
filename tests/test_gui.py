@@ -29,6 +29,7 @@ def _cli_options(state: FormState):
         FormState(source="b.apks", wheel="Orbit19", brakes="performance", seats_7=True, yaw=-12.5),
         FormState(source="b.apks", paint="PearlWhite", paint_brightness=2.5),
         FormState(source="b.apks", paint_brightness=1.0),
+        FormState(source="b.apks", models=["kiwi"], interior="white"),
     ],
 )
 def test_form_matches_cli(state: FormState):
@@ -46,10 +47,10 @@ def test_pack_cli_args():
 
 
 def test_form_json_roundtrip_skips_bundle_fields():
-    s = FormState(source="x.apks", models=["kiwi"], paint="Red", yaw=45, output_kind=PACK, as_dir=True)
+    s = FormState(source="x.apks", models=["kiwi"], paint="Red", interior="white", yaw=45, output_kind=PACK, as_dir=True)
     back = FormState.from_json(s.to_json())
     assert back.source == "" and back.models == []
-    assert back.paint == "Red" and back.yaw == 45 and back.output_kind == PACK and back.as_dir
+    assert back.paint == "Red" and back.interior == "white" and back.yaw == 45 and back.output_kind == PACK and back.as_dir
     assert FormState.from_json("not json") == FormState()
     assert FormState.from_json('{"yaw": "x", "cables": 1, "max_mib": 20}').max_mib == 20.0
 
