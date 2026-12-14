@@ -389,3 +389,24 @@ def test_paint_brightness_reaches_the_glb_and_sidecar(recovered: Path, rules_dir
         doc = Document.from_glb(out.glb)
         paints = [m for m in doc.materials if (m.get("extras") or {}).get("paint") == "SolidBlack"]
         assert paints and all(m["extras"]["paint_brightness"] == k for m in paints)
+
+
+def test_performance_variant_with_spoiler_only(recovered: Path, rules_dir: Path):
+    """Models without a separate performance fascia (e.g. 2017-2023 Model 3) still expose the spoiler."""
+    tscn_path = recovered / "Ego/Kiwi/Kiwi.tscn"
+    txt = tscn_path.read_text(encoding="utf-8")
+    txt = txt.replace('fascia_perf_path = NodePath("Fascia_Perf")', 'spoiler_path = NodePath("Fascia_Perf")')
+    tscn_path.write_text(txt, encoding="utf-8")
+
+    cat = build_catalog(ResourceRoot(recovered), rules_dir)
+    res = PackBuilder(cat).build([cat.vehicle("kiwi")])
+    perf = res.manifest["models"]["kiwi"]["variants"]["performance"]
+    assert perf == {"show": ["Fascia_Perf"], "hide": ["Fascia_Standard"]}
+
+    # Default export prunes the spoiler; --variant performance keeps and shows it
+    std_doc = Document.from_glb(Assembler(res, ExportOptions()).export_vehicle("kiwi").glb)
+    assert std_doc.find("Fascia_Perf") is None
+    perf_out = Assembler(res, ExportOptions(variants=frozenset({"performance", "plate_eu"}))).export_vehicle("kiwi")
+    perf_doc = Document.from_glb(perf_out.glb)
+    idx = perf_doc.find("Fascia_Perf")
+    assert idx is not None and "visible" not in (perf_doc.nodes[idx].get("extras") or {})

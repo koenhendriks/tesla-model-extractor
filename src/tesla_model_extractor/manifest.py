@@ -238,7 +238,8 @@ class PackBuilder:
         variants: dict[str, Any] = {}
         for name, spec in (rules.get("variants") or {}).items():
             req = spec.get("requires", [])
-            if all(r in leaf for r in req):
+            req_any = spec.get("requires_any", [])
+            if all(r in leaf for r in req) and (not req_any or any(r in leaf for r in req_any)):
                 show = nodes_of(spec.get("show", [])) + existing(spec.get("show_nodes", []))
                 hide = nodes_of(spec.get("hide", [])) + existing(spec.get("hide_nodes", []))
                 variants[name] = {"show": show, "hide": hide}

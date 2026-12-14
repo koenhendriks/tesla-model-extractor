@@ -33,9 +33,9 @@ lights_eu:                    # overrides applied when the pack is rendered with
   reverse:
     on: [reverse_lights_global_path]
 
-variants:                     # optional looks; a variant is emitted only when every `requires` binding exists
+variants:                     # optional looks; a variant is emitted only when every `requires` (and any `requires_any`) binding exists
   performance:
-    requires: [fascia_perf_path]
+    requires_any: [fascia_perf_path, spoiler_path]
     show: [fascia_perf_path, seats_perf_path, mirror_left_perf_path, mirror_right_perf_path, spoiler_path]
     hide: [fascia_standard_path, seats_standard_path, mirror_left_standard_path, mirror_right_standard_path]
   rhd:
@@ -100,5 +100,15 @@ brakes:
   sets:                       # root property prefix → set name
     brakes_standard: standard
     brakes_perf: performance
+
+climate:                      # climate effect nodes toggled when climate / defrosters are active
+  airflow:
+    nodes: [Airflow_left, Airflow_right]
+  defrost_front:
+    bindings: [defrost_front_path]
+    nodes: [Defrost_Front]
+  defrost_rear:
+    bindings: [defrost_rear_path]
+    nodes: [Defrost_Rear]
 
 exclude_paths: ['/Textures/Skins/', '/Skins/']   # seasonal wraps: large and never shown by the card
