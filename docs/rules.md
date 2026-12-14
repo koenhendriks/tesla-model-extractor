@@ -28,6 +28,7 @@ names of a scene – everything you need to write its rules.
 | `pivots` | wheel / brake / charge port / front / rear bindings, in card order LF, RF, RL, RR |
 | `markers.aliases` | `marker_name` → card marker id (`chargePort` → `charge_port`) |
 | `brakes.sets` | root property prefix → brake set name; `brakes.default` |
+| `climate` | `airflow` / `defrost_front` / `defrost_rear` `bindings` and literal `nodes` toggled when climate or defrosters are active |
 | `exclude_paths` | substrings of files never packed (seasonal wraps) |
 
 ## `<codename>.yaml`

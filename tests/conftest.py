@@ -497,3 +497,183 @@ def rules_dir(tmp_path: Path) -> Path:
         "wheel_family: Ego/Wheels_Kiwi\ndefault_wheel: Orbit19\n"
     )
     return d
+
+
+@pytest.fixture
+def climate_recovered(recovered: Path) -> Path:
+    r = recovered
+    write(
+        r / "mobile/materials/noiseTexture.tres",
+        '[gd_resource type="NoiseTexture" load_steps=2 format=2]\n\n'
+        '[sub_resource type="OpenSimplexNoise" id=1]\n'
+        "octaves = 1\n"
+        "period = 90.2\n\n"
+        "[resource]\n"
+        "seamless = true\n"
+        "noise = SubResource( 1 )\n",
+    )
+    write(
+        r / "mobile/materials/airflow_shader.tres",
+        '[gd_resource type="VisualShader" load_steps=4 format=2]\n\n'
+        '[sub_resource type="VisualShaderNodeVectorOp" id=4]\n'
+        "default_input_values = [ 0, Vector3( 0, 0, 0 ), 1, Vector3( 1.5, 0.35, 1 ) ]\n"
+        "operator = 2\n\n"
+        '[sub_resource type="VisualShaderNodeScalarOp" id=7]\n'
+        "default_input_values = [ 0, 0.0, 1, -0.8 ]\n"
+        "operator = 2\n\n"
+        "[resource]\n"
+        'code = "shader_type spatial;\\nrender_mode blend_add, unshaded, shadows_disabled;\\n"\n',
+    )
+    write(
+        r / "mobile/materials/airflow_above_shader.tres",
+        '[gd_resource type="VisualShader" format=2]\n\n'
+        "[resource]\n"
+        'code = "shader_type spatial;\\nrender_mode blend_add, depth_test_disable, unshaded;\\n"\n',
+    )
+    write(
+        r / "mobile/materials/airflow.material",
+        '[gd_resource type="ShaderMaterial" load_steps=3 format=2]\n\n'
+        '[ext_resource path="res://mobile/materials/airflow_shader.tres" type="Shader" id=1]\n'
+        '[ext_resource path="res://mobile/materials/noiseTexture.tres" type="Texture" id=2]\n\n'
+        "[resource]\n"
+        "render_priority = -1\n"
+        "shader = ExtResource( 1 )\n"
+        "shader_param/color = Color( 1, 1, 1, 1 )\n"
+        "shader_param/time = 3.0\n"
+        "shader_param/Noise = ExtResource( 2 )\n",
+    )
+    write(
+        r / "mobile/materials/defrost_front_shader.tres",
+        '[gd_resource type="Shader" format=2]\n\n'
+        "[resource]\n"
+        'code = "shader_type spatial;\\nrender_mode unshaded, cull_disabled;\\n'
+        'void fragment(){ float a = texture(u_noise,vec2(UV.x*0.2+time*0.5,UV.y)).r; }"\n',
+    )
+    write(
+        r / "mobile/materials/defrost_front_above_shader.tres",
+        '[gd_resource type="Shader" format=2]\n\n'
+        "[resource]\n"
+        'code = "shader_type spatial;\\nrender_mode unshaded,cull_disabled,depth_test_disable;\\n"\n',
+    )
+    write(
+        r / "mobile/materials/defrost_front.material",
+        '[gd_resource type="ShaderMaterial" load_steps=3 format=2]\n\n'
+        '[ext_resource path="res://mobile/materials/defrost_front_shader.tres" type="Shader" id=1]\n'
+        '[ext_resource path="res://mobile/materials/noiseTexture.tres" type="Texture" id=2]\n\n'
+        "[resource]\n"
+        "render_priority = 2\n"
+        "shader = ExtResource( 1 )\n"
+        "shader_param/time = 1.0\n"
+        "shader_param/color = Color( 0.92941177, 0.30588236, 0.23137255, 1 )\n"
+        "shader_param/u_noise = ExtResource( 2 )\n",
+    )
+    write(
+        r / "mobile/materials/defrost_rear_shader.tres",
+        '[gd_resource type="Shader" format=2]\n\n'
+        "[resource]\n"
+        'code = "shader_type spatial;\\nrender_mode unshaded;\\n"\n',
+    )
+    write(
+        r / "mobile/materials/defrost_rear_above_shader.tres",
+        '[gd_resource type="Shader" format=2]\n\n'
+        "[resource]\n"
+        'code = "shader_type spatial;\\nrender_mode unshaded, cull_disabled;\\n"\n',
+    )
+    write(
+        r / "mobile/materials/defrost_rear.material",
+        '[gd_resource type="ShaderMaterial" load_steps=2 format=2]\n\n'
+        '[ext_resource path="res://mobile/materials/defrost_rear_shader.tres" type="Shader" id=1]\n\n'
+        "[resource]\n"
+        "render_priority = 2\n"
+        "shader = ExtResource( 1 )\n"
+        "shader_param/color = Color( 0.92941177, 0.30588236, 0.23137255, 1 )\n"
+        "shader_param/amplitude = 1.0\n",
+    )
+    write(
+        r / "mobile/scripts/Airflow.gd",
+        "extends CSGMesh\nclass_name Airflow\nenum WaveType{COLD, HEAT}\n"
+        'const defaultColors = {\n\tWaveType.COLD: Color("#FFFFFF"),\n\tWaveType.HEAT: Color("#EA4040")\n}\n'
+        'const colorsWhenAbove = {\n\tWaveType.COLD: Color("#707070"),\n\tWaveType.HEAT: Color("#704040")\n}\n'
+        "func _process(delta):\n\tvar time = fmod(shader_mat.get_shader_param(\"time\") + delta * 0.5, 10.0)\n",
+    )
+    write(
+        r / "mobile/scripts/DefrostFront.gd",
+        "extends MeshInstance\n"
+        "func _process(delta):\n\tvar time = fmod(shader_mat.get_shader_param(\"time\") + delta * 0.5, 10.0)\n",
+    )
+    write(r / "mobile/scripts/DefrostRear.gd", "extends MeshInstance\n")
+    write(
+        r / "mobile/scripts/Vehicles/Vehicle.gd",
+        "extends Spatial\n"
+        "func set_fade_roof(fade: bool = true, animated: bool = true, duration: float = 0.75):\n\tpass\n",
+    )
+    write(
+        r / "mobile/scripts/Vehicles/BaseKiwi.gd",
+        'extends "res://mobile/scripts/Vehicles/Vehicle.gd"\n'
+        'func get_roof_fade_resource_names():\n\treturn ["PaintFade", "Glass_Fade"]\n',
+    )
+    write(
+        r / "Ego/Kiwi/Script/Kiwi.gd",
+        'extends "res://mobile/scripts/Vehicles/BaseKiwi.gd"\n'
+        'func get_roof_fade_resource_names():\n\treturn .get_roof_fade_resource_names() + ["GlassTopFade"]\n',
+    )
+    for part in ("Defrost_Front", "Defrost_Rear"):
+        write(
+            r / f"Ego/Kiwi/Objects/{part}.obj",
+            "o defrost\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n",
+        )
+    kiwi_tscn = KIWI_TSCN.replace(
+        '[ext_resource path="res://mobile/scripts/Marker.gd" type="Script" id=36]',
+        '[ext_resource path="res://mobile/scripts/Marker.gd" type="Script" id=36]\n'
+        '[ext_resource path="res://mobile/materials/airflow.material" type="Material" id=37]\n'
+        '[ext_resource path="res://mobile/scripts/Airflow.gd" type="Script" id=38]\n'
+        '[ext_resource path="res://Ego/Kiwi/Objects/Defrost_Front.obj" type="ArrayMesh" id=39]\n'
+        '[ext_resource path="res://mobile/materials/defrost_front.material" type="Material" id=40]\n'
+        '[ext_resource path="res://mobile/scripts/DefrostFront.gd" type="Script" id=41]\n'
+        '[ext_resource path="res://Ego/Kiwi/Objects/Defrost_Rear.obj" type="ArrayMesh" id=42]\n'
+        '[ext_resource path="res://mobile/materials/defrost_rear.material" type="Material" id=43]\n'
+        '[ext_resource path="res://mobile/scripts/DefrostRear.gd" type="Script" id=44]',
+    )
+    kiwi_tscn = kiwi_tscn.replace(
+        '[sub_resource type="SpatialMaterial" id=9]',
+        '[sub_resource type="QuadMesh" id=10]\n\n'
+        '[sub_resource type="PlaneMesh" id=11]\n'
+        "material = ExtResource( 14 )\n"
+        "size = Vector2( 2.5, 1.5 )\n\n"
+        '[sub_resource type="SpatialMaterial" id=9]',
+    )
+    kiwi_tscn = kiwi_tscn.replace(
+        "charge_port_path = NodePath(\"Spatials/ChargePortMarker\")",
+        "charge_port_path = NodePath(\"Spatials/ChargePortMarker\")\n"
+        "defrost_front_path = NodePath(\"Spatials/Defrost_Front\")\n"
+        "defrost_rear_path = NodePath(\"Trunk_Spatial/Defrost_Rear\")",
+    )
+    kiwi_tscn += (
+        '\n[node name="Airflow_left" type="CSGMesh" parent="Spatials" index="3"]\n'
+        "transform = Transform( 0.5444, 0, 0, 0, -0.133, 0.9848, 0, -0.7544, -0.1736, -0.36, 1.12, -0.31 )\n"
+        "visible = false\n"
+        "mesh = SubResource( 10 )\n"
+        "material = ExtResource( 37 )\n"
+        "script = ExtResource( 38 )\n"
+        '\n[node name="Airflow_right" type="CSGMesh" parent="Spatials" index="4"]\n'
+        "transform = Transform( 0.5444, 0, 0, 0, -0.133, 0.9848, 0, -0.7544, -0.1736, 0.38, 1.12, -0.31 )\n"
+        "visible = false\n"
+        "mesh = SubResource( 10 )\n"
+        "material = ExtResource( 37 )\n"
+        "script = ExtResource( 38 )\n"
+        '\n[node name="Defrost_Front" type="MeshInstance" parent="Spatials" index="5"]\n'
+        "visible = false\n"
+        "mesh = ExtResource( 39 )\n"
+        "material/0 = ExtResource( 40 )\n"
+        "script = ExtResource( 41 )\n"
+        '\n[node name="Defrost_Rear" type="MeshInstance" parent="Trunk_Spatial" index="0"]\n'
+        "visible = false\n"
+        "mesh = ExtResource( 42 )\n"
+        "material/0 = ExtResource( 43 )\n"
+        "script = ExtResource( 44 )\n"
+        '\n[node name="BeamGlow" type="MeshInstance" parent="Spatials" index="6"]\n'
+        "mesh = SubResource( 11 )\n"
+        "material/0 = null\n"
+    )
+    write(r / "Ego/Kiwi/Kiwi.tscn", kiwi_tscn)
+    return r

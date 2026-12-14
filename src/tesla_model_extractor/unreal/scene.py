@@ -20,7 +20,7 @@ from ..manifest import BuildResult
 from .anim import add_animation
 from .gltf import Document, quat_mul, set_matrix, yaw_quat
 from .materials import DEFAULT_PAINT_BRIGHTNESS, MaterialBuilder, Paint
-from .objmesh import add_obj_mesh
+from .objmesh import add_obj_mesh, add_primitive_mesh
 from .textures import TextureRepacker
 
 log = logging.getLogger(__name__)
@@ -234,6 +234,13 @@ class Assembler:
             if mesh_idx is not None:
                 self.doc.nodes[idx]["mesh"] = mesh_idx
             return idx
+        prim = n.get("primitive")
+        if isinstance(prim, dict):
+            idx = self.doc.add_node(name, parent)
+            mesh_idx = add_primitive_mesh(self.doc, name, prim)
+            if mesh_idx is not None:
+                self.doc.nodes[idx]["mesh"] = mesh_idx
+            return idx
         if n.get("type") in EMPTY_NODE_TYPES:
             extras: dict[str, Any] = {"godot_type": n["type"]}
             return self.doc.add_node(name, parent, extras=extras)
@@ -320,10 +327,15 @@ class Assembler:
             "brakes": brakes,
             "variants_applied": sorted(self.opt.variants),
             "variants_available": sorted(k for k, v in (model.get("variants") or {}).items() if v),
+            "variants": model.get("variants"),
             "removed_nodes": sorted(removed),
             "hidden_nodes": hidden_names,
             "lights": model.get("lights"),
             "lights_eu": model.get("lights_eu"),
+            "climate": {
+                **(model.get("climate") or {}),
+                "shaders": self.manifest.get("climate"),
+            },
             "closures": model.get("closures"),
             "animations": anims,
             "pivots": model.get("pivots"),

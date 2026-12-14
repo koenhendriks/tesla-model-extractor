@@ -123,3 +123,16 @@ class TextureRepacker:
             return _png(img.convert("RGB")) if img else None
 
         return self._memo(("emissive", rel), make)
+
+    def alpha_from_luma(self, rel: str) -> bytes | None:
+        """Convert a grayscale/noise texture into white RGB with luminance in alpha (for unlit blend shaders)."""
+
+        def make() -> bytes | None:
+            img = self.source(rel)
+            if img is None:
+                return None
+            alpha = ImageOps.grayscale(img.convert("RGB"))
+            white = Image.new("L", alpha.size, 255)
+            return _png(Image.merge("RGBA", (white, white, white, alpha)))
+
+        return self._memo(("alpha_luma", rel), make)

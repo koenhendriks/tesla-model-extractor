@@ -348,6 +348,8 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         "markers": [m.__dict__ for m in f.markers],
         "packed_scenes": f.packed_scene_props,
         "inline_meshes": f.inline_meshes,
+        "climate_nodes": f.climate_nodes,
+        "noise_textures": f.noise_textures,
         "nodes": sorted(f.node_names),
         "material_kinds": sorted({m["kind"] for m in res.overrides["materials"].values()}),
         "rules_id": v.id,

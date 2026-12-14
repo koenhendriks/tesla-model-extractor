@@ -70,6 +70,14 @@ def export_pack(
         if pano and pano_bytes:
             (folder / "studio_panorama.png").write_bytes(pano_bytes)
             res.sidecar["environment_panorama"] = "studio_panorama.png"
+        climate_m = result.manifest.get("climate") or {}
+        noise_rel = (climate_m.get("airflow") or {}).get("noise_texture") or (
+            climate_m.get("defrost_front") or {}
+        ).get("noise_texture")
+        noise_bytes = asm.files.read(noise_rel) if isinstance(noise_rel, str) else None
+        if noise_rel and noise_bytes:
+            (folder / "climate_noise.png").write_bytes(noise_bytes)
+            res.sidecar["climate_noise"] = "climate_noise.png"
         res.sidecar["separate_wheels"] = vo.wheels
         res.sidecar["cables"] = vo.cables
         (folder / "unreal.json").write_bytes(_json_bytes(res.sidecar))

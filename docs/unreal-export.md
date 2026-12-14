@@ -46,9 +46,10 @@ Output per vehicle:
 ```
 unreal/bayberry/
 ├── Bayberry.glb          the vehicle (17 MiB for the Model Y)
-├── unreal.json           sidecar: hidden/removed nodes, lights, closures, markers, paints, environment, warnings
+├── unreal.json           sidecar: hidden/removed nodes, lights, climate, closures, markers, paints, environment, warnings
 ├── paints.json           the app's paint table (albedo, metallic, roughness per colour name)
 ├── studio_panorama.png   the app's equirectangular studio used for reflections
+├── climate_noise.png     baked seamless OpenSimplex noise used by airflow and front defrost shaders
 ├── wheels/*.glb          with --separate-wheels
 └── cables/*.glb          with --cables
 ```
@@ -73,10 +74,12 @@ If your project wants the nose on +X, pass `--yaw 90` (or −90) or tick *Force 
 4. Materials arrive as Material Instances of the engine's glTF material functions. Check the list
    `additive_materials` in `unreal.json` (the light lenses): switch those instances to *Blend Mode: Additive*.
    The car paint uses `KHR_materials_clearcoat`; UE maps it to the clear-coat shading model.
-5. Hide the components / bones listed under `hidden_nodes` at BeginPlay (lights off, badge, defrost overlays) and
+5. Hide the components / bones listed under `hidden_nodes` at BeginPlay (lights off, badge, climate overlays) and
    turn them on from state: `lights.<channel>.on` lists the nodes to show for DRL, headlights, parking, brake,
    turn signals, reverse and fog; `lights.brake.off` the ones to hide meanwhile. `lights_eu` replaces `lights`
-   for cars with EU rear lights.
+   for cars with EU rear lights. `climate` lists the cabin airflow quads (`airflow`: `Airflow_left`, `Airflow_right`),
+   defroster meshes (`defrost_front`, `defrost_rear`), `roof_fade_materials` (materials faded in the top-down climate
+   view), and `shaders` timing/color parameters (`climate_noise.png` holds the seamless noise texture).
 6. Closures: time 0 is closed, the end of the clip is open (1.25 s in the app). Play forward to open and backwards
    to close, or scrub. `closures` in `unreal.json` maps `frunk`, `trunk`, `door_fl` … `window_rr`, `charge_port` to
    the animation names. Wheel steering is a yaw of `Wheel_LF_Spatial` / `Wheel_RF_Spatial`.
@@ -106,7 +109,8 @@ If your project wants the nose on +X, pass `--yaw 90` (or −90) or tick *Force 
 | `uv1_scale` / `uv1_offset` | `KHR_texture_transform` |
 | car paint shader (`opaque_skybox`, `paint_mix`) | PBR with the paint table's albedo (brightened, see below) / metallic / roughness, `CarPaint_AO` occlusion, `KHR_materials_clearcoat` |
 | glass shader (`glass_skybox`) | PBR, colour + alpha from the shader, `BLEND` |
-| badge, beam glow, power flow, plate, defrost shaders | approximations (metallic chrome, unlit blend); listed in `warnings` |
+| badge, beam glow, power flow, plate shaders | approximations (metallic chrome, unlit blend); listed in `warnings` |
+| climate shaders (`airflow`, `defrost_front`, `defrost_rear`) | unlit blend with baked seamless noise alpha (`KHR_texture_transform`) and shader animation metadata in `extras.climate_shader` / `unreal.json` |
 
 The app stores its paint colours about ten times darker than the paint they show (Pearl White is `#181818`): it
 lights them in gamma space at energy 4 and gets much of the look from strong reflections. Used as they are, a glTF

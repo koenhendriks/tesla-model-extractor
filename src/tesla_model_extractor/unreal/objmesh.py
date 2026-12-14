@@ -140,6 +140,45 @@ def add_obj_mesh(doc: Document, name: str, text: str) -> tuple[int | None, int]:
     return doc.add_mesh(name, prims), len(prims)
 
 
+def add_primitive_mesh(doc: Document, name: str, spec: dict[str, Any]) -> int | None:
+    """Append a Godot `QuadMesh` or `PlaneMesh` primitive as a single glTF mesh."""
+    ptype = spec.get("type")
+    size = spec.get("size") or ([1.0, 1.0] if ptype == "quad" else [2.0, 2.0])
+    hw, hh = float(size[0]) * 0.5, float(size[1]) * 0.5
+    off = spec.get("center_offset") or [0.0, 0.0, 0.0]
+    cx, cy, cz = float(off[0]), float(off[1]), float(off[2])
+    if ptype == "quad":
+        positions = [
+            -hw + cx, hh + cy, cz,
+            -hw + cx, -hh + cy, cz,
+            hw + cx, -hh + cy, cz,
+            hw + cx, hh + cy, cz,
+        ]
+        normals = [0.0, 0.0, 1.0] * 4
+    elif ptype == "plane":
+        positions = [
+            -hw + cx, cy, -hh + cz,
+            -hw + cx, cy, hh + cz,
+            hw + cx, cy, hh + cz,
+            hw + cx, cy, -hh + cz,
+        ]
+        normals = [0.0, 1.0, 0.0] * 4
+    else:
+        return None
+    uvs = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0]
+    indices = [0, 1, 2, 0, 2, 3]
+    prim: dict[str, Any] = {
+        "attributes": {
+            "POSITION": doc.add_accessor(positions, "VEC3", FLOAT, ARRAY_BUFFER),
+            "NORMAL": doc.add_accessor(normals, "VEC3", FLOAT, ARRAY_BUFFER, minmax=False),
+            "TEXCOORD_0": doc.add_accessor(uvs, "VEC2", FLOAT, ARRAY_BUFFER, minmax=False),
+        },
+        "indices": doc.add_accessor(indices, "SCALAR", UNSIGNED_SHORT, ELEMENT_ARRAY_BUFFER, minmax=False),
+        "mode": 4,
+    }
+    return doc.add_mesh(name, [prim])
+
+
 def _normalized(normals: list[float]) -> list[float]:
     out = list(normals)
     for i in range(0, len(out), 3):

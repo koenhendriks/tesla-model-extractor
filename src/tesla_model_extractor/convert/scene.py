@@ -55,6 +55,8 @@ class SceneFacts:
     packed_scene_props: dict[str, str] = field(default_factory=dict)  # root prop → rel tscn (brakes_* etc.)
     packed_scenes: list[str] = field(default_factory=list)  # every ext PackedScene .tscn referenced
     inline_meshes: list[str] = field(default_factory=list)
+    noise_textures: dict[str, str] = field(default_factory=dict)  # png_rel -> tres_rel
+    climate_nodes: dict[str, list[str]] = field(default_factory=dict)  # airflow | defrost_front | defrost_rear -> nodes
     node_names: set[str] = field(default_factory=set)
     node_parents: dict[str, str | None] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
@@ -102,7 +104,20 @@ class SceneConverter:
     def __init__(self, root: ResourceRoot):
         self.root = root
         self.materials: dict[str, dict[str, Any]] = {}
+        self.noise_textures: dict[str, str] = {}
         self.warnings: list[str] = []
+
+    def _resolve_noise_textures(self, desc: dict[str, Any]) -> None:
+        params = desc.get("params")
+        if not isinstance(params, dict):
+            return
+        for k, v in list(params.items()):
+            if isinstance(v, str) and v.lower().endswith(".tres"):
+                ngf = self.root.try_load(v)
+                if ngf is not None and ngf.resource_type == "NoiseTexture":
+                    png_rel = re.sub(r"\.tres$", ".png", v, flags=re.IGNORECASE)
+                    params[k] = png_rel
+                    self.noise_textures[png_rel] = v
 
     # ---------- materials ----------
     def material_key(self, gf: GodotFile, ref: Any) -> str | None:
@@ -111,7 +126,9 @@ class SceneConverter:
             if not rel:
                 return None
             if rel not in self.materials:
-                self.materials[rel] = self._load_material(rel)
+                desc = self._load_material(rel)
+                self._resolve_noise_textures(desc)
+                self.materials[rel] = desc
             return rel
         if isinstance(ref, SubRef):
             blk = gf.sub(ref)
@@ -119,7 +136,9 @@ class SceneConverter:
                 return None
             key = f"sub_resource#{ref.id}"
             if key not in self.materials:
-                self.materials[key] = normalize_material(gf, blk.props, blk.type or "SpatialMaterial", key, None)
+                desc = normalize_material(gf, blk.props, blk.type or "SpatialMaterial", key, None)
+                self._resolve_noise_textures(desc)
+                self.materials[key] = desc
             return key
         return None
 
@@ -202,19 +221,37 @@ class SceneConverter:
             mesh = props.get("mesh")
             if isinstance(mesh, ExtRef):
                 n["mesh"] = gf.ext_rel(mesh)
-            elif isinstance(mesh, SubRef):  # inline ArrayMesh: not exportable here, only recorded
-                n["inline_mesh"] = True
-                facts.inline_meshes.append(name)
+            elif isinstance(mesh, SubRef):
                 sub = gf.sub(mesh)
-                if (
-                    sub is not None
-                ):  # ArrayMesh surfaces carry their material inline: surfaces/N = {"material": ExtResource}
-                    for k, v in sub.props.items():
-                        m = re.match(r"surfaces/(\d+)$", k)
-                        if m and isinstance(v, dict) and "material" in v:
-                            mk = self.material_key(gf, v["material"])
-                            if mk:
-                                n.setdefault("materials", {})[m.group(1)] = mk
+                if sub is not None and sub.type in ("QuadMesh", "PlaneMesh"):
+                    default_size = [1.0, 1.0] if sub.type == "QuadMesh" else [2.0, 2.0]
+                    size_v = sub.props.get("size")
+                    size = (size_v.floats() if isinstance(size_v, Call) else None) or default_size
+                    prim: dict[str, Any] = {
+                        "type": "quad" if sub.type == "QuadMesh" else "plane",
+                        "size": [float(size[0]), float(size[1])],
+                    }
+                    off_v = sub.props.get("center_offset")
+                    off = off_v.floats() if isinstance(off_v, Call) else None
+                    if off and any(abs(x) > 1e-6 for x in off[:3]):
+                        prim["center_offset"] = [float(x) for x in off[:3]]
+                    n["primitive"] = prim
+                    if "material" in sub.props:
+                        mk = self.material_key(gf, sub.props["material"])
+                        if mk:
+                            n.setdefault("materials", {})["0"] = mk
+                else:  # inline ArrayMesh: not exportable here, only recorded
+                    n["inline_mesh"] = True
+                    facts.inline_meshes.append(name)
+                    if (
+                        sub is not None
+                    ):  # ArrayMesh surfaces carry their material inline: surfaces/N = {"material": ExtResource}
+                        for k, v in sub.props.items():
+                            m = re.match(r"surfaces/(\d+)$", k)
+                            if m and isinstance(v, dict) and "material" in v:
+                                mk = self.material_key(gf, v["material"])
+                                if mk:
+                                    n.setdefault("materials", {})[m.group(1)] = mk
             if "material" in props:  # CSG / single-material nodes
                 mk = self.material_key(gf, props["material"])
                 if mk:
@@ -237,6 +274,13 @@ class SceneConverter:
             if script and script.endswith("Marker.gd") and isinstance(props.get("marker_name"), str):
                 pos = list(t[9:12]) if t else [0.0, 0.0, 0.0]
                 facts.markers.append(MarkerInfo(props["marker_name"], name, parent, pos, "marker"))
+            elif script:
+                if script.endswith("Airflow.gd"):
+                    facts.climate_nodes.setdefault("airflow", []).append(name)
+                elif script.endswith("DefrostFront.gd"):
+                    facts.climate_nodes.setdefault("defrost_front", []).append(name)
+                elif script.endswith("DefrostRear.gd"):
+                    facts.climate_nodes.setdefault("defrost_rear", []).append(name)
 
         # root-level marker locators (Frunk_Marker, Trunk_Marker, Chargeport_Marker, Lock_Marker, Plate_Marker …)
         if root_blk is not None:
@@ -252,6 +296,7 @@ class SceneConverter:
 
         by_name = self._materials_by_name(rel)
         facts.root_props = root_props
+        facts.noise_textures = dict(self.noise_textures)
         facts.warnings.extend(self.warnings)
         overrides = {
             "source": rel,
@@ -299,7 +344,9 @@ class SceneConverter:
             if gf is None or gf.resource_type not in MATERIAL_TYPES:
                 continue
             if rel not in self.materials:
-                self.materials[rel] = material_from_file(gf, rel)
+                desc = material_from_file(gf, rel)
+                self._resolve_noise_textures(desc)
+                self.materials[rel] = desc
             by_name.setdefault(p.stem, rel)
             rn = self.materials[rel].get("name")
             if isinstance(rn, str) and rn:

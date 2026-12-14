@@ -137,6 +137,12 @@ class MaterialBuilder:
             mat = self._glass(desc)
         elif kind == "chrome_badge":
             mat = self._chrome(desc)
+        elif kind == "airflow":
+            mat = self._airflow(desc)
+        elif kind == "defrost_front":
+            mat = self._defrost_front(desc)
+        elif kind == "defrost_rear":
+            mat = self._defrost_rear(desc)
         else:
             mat = self._generic_shader(desc, kind)
         mat["name"] = str(desc.get("name") or self._stem(key))
@@ -287,6 +293,85 @@ class MaterialBuilder:
                 "roughnessFactor": 0.1,
             }
         }
+
+    def _climate_scroll(
+        self,
+        d: dict[str, Any],
+        tex_param: str,
+        default_color: list[float],
+        uv_scale: list[float],
+        shader_extra: dict[str, Any],
+        additive: bool = False,
+        double_sided: bool = True,
+    ) -> dict[str, Any]:
+        p = d.get("params", {})
+        col = p.get("color") or default_color
+        alpha = float(col[3]) if len(col) > 3 else 1.0
+        pbr: dict[str, Any] = {
+            "baseColorFactor": _rgb(col, col) + [round(alpha, 5)],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 1.0,
+        }
+        tex_rel = p.get(tex_param)
+        if isinstance(tex_rel, str) and "/" in tex_rel:
+            tex = self._texture(
+                ("alpha_luma", tex_rel),
+                lambda: self.textures.alpha_from_luma(tex_rel),
+                self._stem(tex_rel),
+            )
+            pbr["baseColorTexture"] = self._info(tex, 0, {"scale": uv_scale})
+        mat: dict[str, Any] = {
+            "pbrMetallicRoughness": pbr,
+            "extensions": {EXT_UNLIT: {}},
+            "alphaMode": "BLEND",
+            "extras": {"climate_shader": shader_extra},
+        }
+        if double_sided:
+            mat["doubleSided"] = True
+        self.doc.use_extension(EXT_UNLIT)
+        if additive:
+            mat["extras"]["godot_blend_mode"] = "add"
+            self.additive.append(str(d.get("name") or ""))
+        return mat
+
+    def _airflow(self, d: dict[str, Any]) -> dict[str, Any]:
+        return self._climate_scroll(
+            d,
+            "Noise",
+            [1.0, 1.0, 1.0, 1.0],
+            [1.5, 0.35],
+            {"kind": "airflow", "uv_scale": [1.5, 0.35], "scroll_speed": [0.0, -0.8], "speed": 0.5, "loop": 10.0},
+            additive=True,
+            double_sided=False,
+        )
+
+    def _defrost_front(self, d: dict[str, Any]) -> dict[str, Any]:
+        return self._climate_scroll(
+            d,
+            "u_noise",
+            [0.92941, 0.30588, 0.23137, 1.0],
+            [0.2, 1.0],
+            {"kind": "defrost_front", "uv_scale": [0.2, 1.0], "scroll_speed": [0.5, 0.0], "speed": 0.5, "loop": 10.0},
+            additive=False,
+        )
+
+    def _defrost_rear(self, d: dict[str, Any]) -> dict[str, Any]:
+        p = d.get("params", {})
+        col = p.get("color") or [0.92941, 0.30588, 0.23137, 1.0]
+        alpha = float(col[3]) if len(col) > 3 else 1.0
+        mat: dict[str, Any] = {
+            "pbrMetallicRoughness": {
+                "baseColorFactor": _rgb(col, col) + [round(alpha, 5)],
+                "metallicFactor": 0.0,
+                "roughnessFactor": 1.0,
+            },
+            "extensions": {EXT_UNLIT: {}},
+            "alphaMode": "BLEND",
+            "doubleSided": True,
+            "extras": {"climate_shader": {"kind": "defrost_rear", "amplitude": float(p.get("amplitude", 1.0))}},
+        }
+        self.doc.use_extension(EXT_UNLIT)
+        return mat
 
     def _generic_shader(self, d: dict[str, Any], kind: str) -> dict[str, Any]:
         p = d.get("params", {})
